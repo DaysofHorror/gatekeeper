@@ -22,7 +22,7 @@ Gatekeeper stands between your phone and the people trying to scam or track you.
 | **Wi-Fi house map** *(v1.4)* | 3D cut-away of a 2-bed terrace. Stand in a room, tap it and measure; rooms shade from green to red, with tips for weak spots. |
 | **Live signal + radar** *(v1.4)* | Scrolling signal graph with peaks and troughs, and a Geiger-style radar that spins and ticks faster as the signal gets stronger. |
 | **Devices on my Wi-Fi** *(v1.4)* | Finds TVs, Chromecasts, printers, speakers and more on the home network, and flags new devices since the last scan. |
-| **Router check-up** *(v1.5)* | Router and internet response times, a free speed test (Cloudflare), past results, and a chart of neighbours' Wi-Fi channels with the clearest one to switch to. |
+| **Router check-up** *(v1.5)* | Router and internet response times, a free speed test (Cloudflare), every result kept with charts and CSV export (Downloads/Gatekeeper), and a chart of neighbours' Wi-Fi channels with the clearest one to switch to. |
 | **New device alerts** *(v1.5)* | Optional background scans of the home Wi-Fi (every 30 min to 6 h) that notify you when an unknown device joins. |
 | **Build number** *(v1.5)* | The Home screen shows the version and the GitHub Actions build number, matching Releases. |
 | **Dashboard** | Animated protection status, today's blocked calls, trackers and scam warnings, and the "nosiest" apps. |

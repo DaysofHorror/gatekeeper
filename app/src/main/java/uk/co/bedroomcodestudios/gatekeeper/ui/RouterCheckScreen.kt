@@ -1,6 +1,11 @@
 package uk.co.bedroomcodestudios.gatekeeper.ui
 
 import android.Manifest
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.provider.MediaStore
+import android.widget.Toast
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -160,21 +165,77 @@ fun RouterCheckSection(current: WifiSample?) {
     }
 
     if (history.isNotEmpty()) {
-        SectionLabel("Past check-ups")
+        var showAll by remember { mutableStateOf(false) }
+        SectionLabel("Past check-ups (${history.size})")
         Panel {
-            SpeedHistoryChart(history.take(10).reversed())
+            SpeedHistoryChart(history.take(30).reversed())
             Spacer(Modifier.height(8.dp))
-            history.take(6).forEach { h ->
+            val avgDown = history.map { it.downMbps }.average()
+            val best = history.maxByOrNull { it.downMbps }!!
+            Text(
+                "Average ↓ ${fmtMbps(avgDown)} Mbps · Best ↓ ${fmtMbps(best.downMbps)} on ${ukDate.format(Date(best.time))}",
+                color = GK.Muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 6.dp),
+            )
+            (if (showAll) history else history.take(6)).forEach { h ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(ukDate.format(Date(h.time)), color = GK.Muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
                     Text("↓ ${fmtMbps(h.downMbps)}  ↑ ${fmtMbps(h.upMbps)}", color = GK.Text, fontSize = 13.sp)
                     Text("  ${h.internetMs?.let { "$it ms" } ?: "–"}", color = GK.Muted, fontSize = 12.sp)
                 }
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
+                if (history.size > 6) {
+                    TextButton(onClick = { showAll = !showAll }) {
+                        Text(if (showAll) "Show fewer" else "Show all ${history.size}", color = GK.Gold)
+                    }
+                }
+                TextButton(onClick = { exportCsv(context, history) }) { Text("Export CSV", color = GK.Gold) }
+            }
         }
     }
 
     ChannelSection()
+}
+
+/**
+ * Saves every check-up as a spreadsheet-friendly CSV in Downloads/Gatekeeper,
+ * then opens the share sheet so it can go straight to email, Drive or the PC.
+ */
+private fun exportCsv(context: Context, history: List<SpeedResult>) {
+    val day = SimpleDateFormat("d/M/yy", Locale.UK)
+    val time = SimpleDateFormat("HH:mm", Locale.UK)
+    val csv = buildString {
+        append("Date,Time,Download (Mbps),Upload (Mbps),Router response (ms),Internet response (ms),Wi-Fi signal (dBm)\r\n")
+        history.sortedBy { it.time }.forEach { h ->
+            val d = Date(h.time)
+            append(day.format(d)).append(',')
+                .append(time.format(d)).append(',')
+                .append(String.format(Locale.UK, "%.2f", h.downMbps)).append(',')
+                .append(String.format(Locale.UK, "%.2f", h.upMbps)).append(',')
+                .append(h.routerMs?.toString() ?: "").append(',')
+                .append(h.internetMs?.toString() ?: "").append(',')
+                .append(h.rssi?.toString() ?: "").append("\r\n")
+        }
+    }
+    val stamp = SimpleDateFormat("d-M-yy HH-mm", Locale.UK).format(Date())
+    val values = ContentValues().apply {
+        put(MediaStore.Downloads.DISPLAY_NAME, "Gatekeeper speed tests $stamp.csv")
+        put(MediaStore.Downloads.MIME_TYPE, "text/csv")
+        put(MediaStore.Downloads.RELATIVE_PATH, "Download/Gatekeeper")
+    }
+    try {
+        val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: throw IllegalStateException("no uri")
+        context.contentResolver.openOutputStream(uri)?.use { it.write(csv.toByteArray(Charsets.UTF_8)) }
+        Toast.makeText(context, "Saved to Downloads/Gatekeeper (${history.size} tests)", Toast.LENGTH_SHORT).show()
+        val send = Intent(Intent.ACTION_SEND)
+            .setType("text/csv")
+            .putExtra(Intent.EXTRA_STREAM, uri)
+            .putExtra(Intent.EXTRA_SUBJECT, "Gatekeeper speed tests")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        context.startActivity(Intent.createChooser(send, "Share speed tests").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (e: Exception) {
+        Toast.makeText(context, "Couldn't save the CSV: ${e.message}", Toast.LENGTH_LONG).show()
+    }
 }
 
 private fun fmtMbps(v: Double): String = when {

@@ -406,7 +406,7 @@ object Store {
     fun markDeviceCheck(time: Long, count: Int) = updateDeviceWatch { it.copy(lastCheck = time, lastCount = count) }
 
     fun addSpeedResult(r: SpeedResult) {
-        speedHistory.update { (listOf(r) + it).take(20) }
+        speedHistory.update { listOf(r) + it } // every test is kept
         val arr = JSONArray()
         speedHistory.value.forEach { x ->
             val o = JSONObject().put("t", x.time).put("d", x.downMbps).put("u", x.upMbps)
