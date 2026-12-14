@@ -4,6 +4,9 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -21,7 +24,9 @@ jobs:
       - name: Rename APK
         run: cp app/build/outputs/apk/release/app-release.apk Gatekeeper.apk
 
-      - uses: actions/upload-artifact@v4
+      - name: Publish to Releases
+        uses: softprops/action-gh-release@v2
         with:
-          name: Gatekeeper-APK
-          path: Gatekeeper.apk
+          tag_name: build-${{ github.run_number }}
+          name: Gatekeeper build ${{ github.run_number }}
+          files: Gatekeeper.apk
