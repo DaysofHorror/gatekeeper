@@ -7,6 +7,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -27,10 +28,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import uk.co.bedroomcodestudios.gatekeeper.data.Stats
 import uk.co.bedroomcodestudios.gatekeeper.data.Store
 
 @Composable
-fun HomeScreen(resumeTick: Int, goTo: (Int) -> Unit) {
+fun HomeScreen(resumeTick: Int, showReport: MutableState<Boolean>, goTo: (Int) -> Unit) {
     val context = LocalContext.current
     var refresh by remember { mutableIntStateOf(0) }
     val callGuardOn = remember(resumeTick, refresh) { Guards.callGuardOn(context) }
@@ -40,6 +42,9 @@ fun HomeScreen(resumeTick: Int, goTo: (Int) -> Unit) {
     val trackersToday by Store.trackersToday.collectAsState()
     val trackersAllTime by Store.trackersAllTime.collectAsState()
     val alerts by Store.alerts.collectAsState()
+    val statsVersion by Stats.version.collectAsState()
+    val weekBlocked = remember(statsVersion) { Stats.blockedTotal(7) }
+    val weekDaily = remember(statsVersion) { Stats.dailyBlocked(7) }
 
     val callsBlockedToday = callLog.count { it.blocked && Store.isToday(it.time) }
     val trackersBlockedToday = trackersToday.values.sum()
@@ -100,6 +105,27 @@ fun HomeScreen(resumeTick: Int, goTo: (Int) -> Unit) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             StatTile("Scam warnings", warningsToday, Modifier.weight(1f))
             StatTile("Trackers all time", trackersAllTime.toInt(), Modifier.weight(1f))
+        }
+
+        SectionLabel("This week")
+        Reveal(0) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .background(GK.Card, RoundedCornerShape(18.dp))
+                    .clickable { showReport.value = true }
+                    .padding(16.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Your weekly report", color = GK.Text, fontWeight = FontWeight.SemiBold)
+                        Text("$weekBlocked tracking attempts blocked in 7 days", color = GK.Muted, fontSize = 13.sp)
+                    }
+                    Text("View ›", color = GK.Gold, fontWeight = FontWeight.SemiBold)
+                }
+                Spacer(Modifier.height(8.dp))
+                key(statsVersion) { DayBars(weekDaily) }
+            }
         }
 
         SectionLabel("Guards")
@@ -167,6 +193,8 @@ fun HomeScreen(resumeTick: Int, goTo: (Int) -> Unit) {
         }
         Spacer(Modifier.height(24.dp))
     }
+
+    if (showReport.value) WeeklyReportDialog { showReport.value = false }
 }
 
 @Composable

@@ -12,8 +12,8 @@ android {
         applicationId = "uk.co.bedroomcodestudios.gatekeeper"
         minSdk = 29
         targetSdk = 34
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 5
+        versionName = "1.4"
     }
 
     // A fixed signing key so each new build installs over the last one.

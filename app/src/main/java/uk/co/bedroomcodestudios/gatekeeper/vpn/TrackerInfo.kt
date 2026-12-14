@@ -207,6 +207,13 @@ object TrackerInfo {
         return null
     }
 
+    /** A description of what a company does, taken from its main tracking entry. */
+    fun describeCompany(company: String): Pair<Category, String>? {
+        val entries = guide.values.filter { it.first == company }
+        val best = entries.firstOrNull { it.second.tracker } ?: entries.firstOrNull() ?: return null
+        return best.second to best.third
+    }
+
     /** "aes.eu-south-ono-axp.amazon-adsystem.com" -> "amazon-adsystem.com" */
     fun baseDomain(domain: String): String {
         val parts = domain.lowercase().trimEnd('.').split('.').filter { it.isNotEmpty() }

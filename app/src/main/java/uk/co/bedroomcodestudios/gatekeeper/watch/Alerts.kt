@@ -51,4 +51,29 @@ object Alerts {
             .build()
         context.getSystemService(NotificationManager::class.java)?.notify(id, notification)
     }
+
+    private const val REPORT_CHANNEL = "weekly_report"
+
+    fun showWeeklyReport(context: Context) {
+        if (!canPost(context)) return
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return
+        nm.createNotificationChannel(
+            NotificationChannel(REPORT_CHANNEL, "Weekly report", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "Your Sunday privacy report card"
+            }
+        )
+        val intent = Intent(context, MainActivity::class.java)
+            .setAction(MainActivity.ACTION_REPORT)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val pending = PendingIntent.getActivity(context, 7001, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val n = Notification.Builder(context, REPORT_CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat_shield)
+            .setContentTitle("Your weekly privacy report is ready")
+            .setContentText("See who tried to track you this week, and your nosiest apps.")
+            .setColor(0xFFF2B544.toInt())
+            .setContentIntent(pending)
+            .setAutoCancel(true)
+            .build()
+        nm.notify(7001, n)
+    }
 }

@@ -19,7 +19,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import uk.co.bedroomcodestudios.gatekeeper.data.AppSummary
 import uk.co.bedroomcodestudios.gatekeeper.data.DnsEvent
+import uk.co.bedroomcodestudios.gatekeeper.data.Stats
 import uk.co.bedroomcodestudios.gatekeeper.data.Store
 import uk.co.bedroomcodestudios.gatekeeper.vpn.Blocklist
 import uk.co.bedroomcodestudios.gatekeeper.vpn.Category
@@ -41,6 +43,14 @@ fun TrackersScreen() {
     var blockedOnly by remember { mutableStateOf(true) }
     var selected by remember { mutableStateOf<DnsEvent?>(null) }
     var confirmReset by remember { mutableStateOf(false) }
+    var view by remember { mutableIntStateOf(0) }
+    var company by remember { mutableStateOf<String?>(null) }
+    var appSheet by remember { mutableStateOf<AppSummary?>(null) }
+    var pickSleep by remember { mutableStateOf(false) }
+    val statsVersion by Stats.version.collectAsState()
+    val sleeping by Store.sleepingApps.collectAsState()
+    val companyTotals = remember(statsVersion, view) { if (view == 1) Stats.companyTotals(7) else emptyList() }
+    val appSummaries = remember(statsVersion, view, sleeping) { if (view == 2) Stats.appSummaries(7) else emptyList() }
     val timeFormat = remember { SimpleDateFormat("HH:mm:ss", Locale.UK) }
 
     LaunchedEffect(Unit) { Blocklist.load(context) }
@@ -87,6 +97,24 @@ fun TrackersScreen() {
             }
         }
 
+        item { SegmentedTabs(listOf("Live", "Companies", "Apps", "Activity"), view) { view = it } }
+
+        when (view) {
+            1 -> item {
+                Column {
+                    Text("Who's watching you this week", color = GK.Text, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(vertical = 6.dp))
+                    Text("Each bubble is a company that tried to track you. The bigger it is, the more it tried. Tap one to see which apps let it in.", color = GK.Muted, fontSize = 13.sp, modifier = Modifier.padding(bottom = 10.dp))
+                    CompanyBubbles(companyTotals) { company = it }
+                    if (companyTotals.size > 16) {
+                        Text("+ ${companyTotals.size - 16} smaller companies", color = GK.Muted, fontSize = 12.sp, modifier = Modifier.padding(8.dp))
+                    }
+                }
+            }
+            2 -> item { Column { AppScores(appSummaries, sleeping, onTap = { appSheet = it }, onPickSleep = { pickSleep = true }) } }
+            3 -> item { Column { ActivityView(statsVersion) } }
+            else -> {}
+        }
+        if (view == 0) {
         if (today.isNotEmpty()) {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -154,7 +182,8 @@ fun TrackersScreen() {
                     Text("${e.app} · ${timeFormat.format(Date(e.time))}", color = GK.Muted, fontSize = 12.sp, maxLines = 1)
                 }
                 Spacer(Modifier.width(8.dp))
-                if (e.blocked) Pill("Blocked", GK.Danger, GK.DangerDeep) else Pill("Allowed", GK.Safe, GK.SafeDeep)
+                if (e.note == "Asleep") Pill("Asleep", GK.Muted, GK.Panel)
+                else if (e.blocked) Pill("Blocked", GK.Danger, GK.DangerDeep) else Pill("Allowed", GK.Safe, GK.SafeDeep)
             }
             }
         }
@@ -176,6 +205,7 @@ fun TrackersScreen() {
                 }
             }
         }
+        }
         item { Spacer(Modifier.height(24.dp)) }
     }
 
@@ -193,6 +223,9 @@ fun TrackersScreen() {
     }
 
     selected?.let { e -> TrackerSheet(e, log) { selected = null } }
+    company?.let { c -> CompanySheet(c) { company = null } }
+    appSheet?.let { a -> AppSheet(a) { appSheet = null } }
+    if (pickSleep) SleepPicker { pickSleep = false }
 }
 
 @Composable
@@ -200,7 +233,7 @@ private fun TrackerSheet(e: DnsEvent, log: List<DnsEvent>, onClose: () -> Unit) 
     val reported = remember(e.domain) { Blocklist.isReportedScam(e.domain) }
     val details = remember(e.domain, reported) { TrackerInfo.lookup(e.domain, reported) }
     val base = remember(e.domain) { TrackerInfo.baseDomain(e.domain) }
-    val why = remember(e.domain) { Blocklist.reason(e.domain) }
+    val why = remember(e.domain) { if (e.note == "Asleep") "Blocked because you put ${e.app} to sleep" else Blocklist.reason(e.domain) }
     val sameBase = log.filter { TrackerInfo.baseDomain(it.domain) == base }
     val askedBy = sameBase.groupingBy { it.app }.eachCount().entries.sortedByDescending { it.value }
     val catColor = when {

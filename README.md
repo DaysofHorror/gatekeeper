@@ -1,6 +1,6 @@
 # Gatekeeper: Scam & Tracker Shield
 
-**Bedroom Code Studios** · Android 10+ · v1.2
+**Bedroom Code Studios** · Android 10+ · v1.4
 
 Gatekeeper stands between your phone and the people trying to scam or track you.
 
@@ -14,6 +14,14 @@ Gatekeeper stands between your phone and the people trying to scam or track you.
 | **Mic & camera log** *(v1.1)* | Records every time the microphone or camera switches on, which app was on screen and whether the screen was off. |
 | **Password leak check** *(v1.1)* | Checks a password against 900M+ leaked passwords without it ever leaving the phone (k-anonymity). |
 | **Tracker guide** *(v1.2)* | Tap any entry in Live activity to see which company runs the server, what it does, why it was blocked and which apps contacted it. |
+| **Who's watching you** *(v1.3)* | Animated bubble map of the tracking companies that tried to reach you this week. Tap a bubble to see which apps let them in. |
+| **App privacy grades** *(v1.3)* | Every app graded A to F by how many tracking companies it contacts, with a breakdown per app. |
+| **Put apps to sleep** *(v1.3)* | Blocks every internet lookup from chosen apps while the firewall is on. |
+| **Activity graph** *(v1.3)* | Tracker attempts hour by hour (today and yesterday), the busiest hour, overnight activity and a 7-day chart. |
+| **Weekly report card** *(v1.3)* | Animated summary of the week, a Sunday-evening notification, and a shareable 1080×1350 image. |
+| **Wi-Fi house map** *(v1.4)* | 3D cut-away of a 2-bed terrace. Stand in a room, tap it and measure; rooms shade from green to red, with tips for weak spots. |
+| **Live signal + radar** *(v1.4)* | Scrolling signal graph with peaks and troughs, and a Geiger-style radar that spins and ticks faster as the signal gets stronger. |
+| **Devices on my Wi-Fi** *(v1.4)* | Finds TVs, Chromecasts, printers, speakers and more on the home network, and flags new devices since the last scan. |
 | **Dashboard** | Animated protection status, today's blocked calls, trackers and scam warnings, and the "nosiest" apps. |
 
 ## Building the APK

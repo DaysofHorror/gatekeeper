@@ -6,6 +6,7 @@ import android.net.ConnectivityManager
 import android.net.VpnService
 import android.os.ParcelFileDescriptor
 import android.system.OsConstants
+import uk.co.bedroomcodestudios.gatekeeper.data.Stats
 import uk.co.bedroomcodestudios.gatekeeper.data.Store
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -40,7 +41,8 @@ class ShieldVpnService : VpnService() {
     private var reader: Thread? = null
     private var pool: ExecutorService? = null
     @Volatile private var running = false
-    private val appNames = ConcurrentHashMap<Int, String>()
+    private data class AppId(val label: String, val packages: List<String>)
+    private val appIds = ConcurrentHashMap<Int, AppId>()
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
@@ -88,6 +90,7 @@ class ShieldVpnService : VpnService() {
         pool?.shutdownNow()
         pool = null
         Store.flushTrackers()
+        Stats.flush()
     }
 
     override fun onRevoke() {
@@ -122,19 +125,49 @@ class ShieldVpnService : VpnService() {
     }
 
     private fun handle(q: DnsQuery, output: FileOutputStream) {
-        val app = appFor(q)
+        val id = appFor(q)
+        val app = id.label
+        val pkg = id.packages.firstOrNull()
+
+        // Apps the user has put to sleep get no internet lookups at all.
+        val sleeping = Store.sleepingApps.value
+        if (id.packages.any { it in sleeping }) {
+            write(output, DnsPacket.wrapReply(q, DnsPacket.blockedReply(q)))
+            Store.recordDns(q.domain, app, blocked = true, countAsTracker = false, note = "Asleep")
+            Stats.record(app, pkg, blocked = true, company = null)
+            return
+        }
+
+        val info = TrackerInfo.lookup(q.domain, reportedScam = false)
         if (Blocklist.isBlocked(q.domain)) {
             write(output, DnsPacket.wrapReply(q, DnsPacket.blockedReply(q)))
             Store.recordDns(q.domain, app, blocked = true)
+            Stats.record(app, pkg, blocked = true, company = info?.company ?: TrackerInfo.baseDomain(q.domain))
             return
         }
-        val reply = forward(q.payload) ?: return
+        val reply = forward(q.payload, q.domain) ?: return
         write(output, DnsPacket.wrapReply(q, reply))
         Store.recordDns(q.domain, app, blocked = false)
+        Stats.record(app, pkg, blocked = false, company = info?.takeIf { it.category.tracker }?.company)
     }
 
-    private fun forward(payload: ByteArray): ByteArray? {
-        for (server in UPSTREAMS) {
+    /** Home-network names (device names, router) must be answered by the router, not the internet. */
+    private fun isLocalName(domain: String): Boolean =
+        domain.endsWith(".in-addr.arpa") || domain.endsWith(".local") || domain.endsWith(".lan") ||
+            domain.endsWith(".home") || domain.endsWith(".localdomain") || domain.endsWith(".home.arpa") || !domain.contains('.')
+
+    @Suppress("DEPRECATION")
+    private fun routerDns(): ByteArray? {
+        val wm = applicationContext.getSystemService(android.net.wifi.WifiManager::class.java) ?: return null
+        val info = wm.dhcpInfo ?: return null
+        val ip = if (info.dns1 != 0) info.dns1 else info.gateway
+        if (ip == 0) return null
+        return uk.co.bedroomcodestudios.gatekeeper.wifi.WifiSampler.intToBytes(ip)
+    }
+
+    private fun forward(payload: ByteArray, domain: String): ByteArray? {
+        val servers = if (isLocalName(domain)) listOfNotNull(routerDns()) + UPSTREAMS else UPSTREAMS
+        for (server in servers) {
             try {
                 DatagramSocket().use { socket ->
                     protect(socket)
@@ -161,7 +194,7 @@ class ShieldVpnService : VpnService() {
     }
 
     /** Works out which app asked, so the dashboard can name and shame it. */
-    private fun appFor(q: DnsQuery): String {
+    private fun appFor(q: DnsQuery): AppId {
         val uid = try {
             val cm = getSystemService(ConnectivityManager::class.java)
             cm.getConnectionOwnerUid(
@@ -172,8 +205,11 @@ class ShieldVpnService : VpnService() {
         } catch (e: Exception) {
             -1
         }
-        if (uid < 0) return "Unknown app"
-        return appNames.getOrPut(uid) { labelFor(uid) }
+        if (uid < 0) return AppId("Unknown app", emptyList())
+        return appIds.getOrPut(uid) {
+            val pkgs = try { packageManager.getPackagesForUid(uid)?.toList() ?: emptyList() } catch (e: Exception) { emptyList() }
+            AppId(labelFor(uid), if (uid < 10000) emptyList() else pkgs)
+        }
     }
 
     private fun labelFor(uid: Int): String {

@@ -29,7 +29,7 @@ data class BlockedNumber(val number: String, val label: String)
 
 data class CallEvent(val time: Long, val number: String, val blocked: Boolean, val reason: String)
 
-data class DnsEvent(val time: Long, val domain: String, val app: String, val blocked: Boolean)
+data class DnsEvent(val time: Long, val domain: String, val app: String, val blocked: Boolean, val note: String = "")
 
 /** A scam warning raised by message watch. */
 data class Alert(
@@ -50,6 +50,16 @@ data class SensorEvent(
     val end: Long?,
     val foregroundApp: String,
     val screenOn: Boolean,
+)
+
+/** A measured room in the Wi-Fi house map. */
+data class RoomReading(
+    val avg: Int,
+    val min: Int,
+    val max: Int,
+    val time: Long,
+    val band: String,
+    val linkMbps: Int,
 )
 
 /** Everything Gatekeeper remembers, shared between the screens and the background guards. */
@@ -73,6 +83,8 @@ object Store {
     val trackersToday = MutableStateFlow<Map<String, Int>>(emptyMap())
     val trackersAllTime = MutableStateFlow(0L)
     val vpnRunning = MutableStateFlow(false)
+    /** Package names of apps the user has put to sleep (all their lookups blocked). */
+    val sleepingApps = MutableStateFlow<Set<String>>(emptySet())
     val checksRun = MutableStateFlow(0)
 
     val alerts = MutableStateFlow<List<Alert>>(emptyList())
@@ -82,6 +94,10 @@ object Store {
     val communityNumbers = MutableStateFlow<Set<String>>(emptySet())
     val communityDomains = MutableStateFlow<Set<String>>(emptySet())
     val communitySynced = MutableStateFlow(0L)
+
+    val roomReadings = MutableStateFlow<Map<String, RoomReading>>(emptyMap())
+    /** Devices seen on the home network before, as "name|ip" keys. */
+    val knownDevices = MutableStateFlow<Set<String>>(emptySet())
     val reportsSent = MutableStateFlow(0)
 
     lateinit var installId: String
@@ -128,6 +144,19 @@ object Store {
         }
         allowDomains.value = prefs.getStringSet("allowDomains", emptySet())!!.toSet()
         customBlockDomains.value = prefs.getStringSet("customBlockDomains", emptySet())!!.toSet()
+        sleepingApps.value = prefs.getStringSet("sleepingApps", emptySet())!!.toSet()
+        knownDevices.value = prefs.getStringSet("knownDevices", emptySet())!!.toSet()
+        roomReadings.value = try {
+            val o = JSONObject(prefs.getString("roomReadings", "{}") ?: "{}")
+            val m = mutableMapOf<String, RoomReading>()
+            o.keys().forEach { k ->
+                val r = o.getJSONObject(k)
+                m[k] = RoomReading(r.optInt("a"), r.optInt("mn"), r.optInt("mx"), r.optLong("t"), r.optString("b"), r.optInt("l"))
+            }
+            m
+        } catch (e: Exception) {
+            emptyMap()
+        }
         communityNumbers.value = prefs.getStringSet("communityNumbers", emptySet())!!.toSet()
         communityDomains.value = prefs.getStringSet("communityDomains", emptySet())!!.toSet()
         communitySynced.value = prefs.getLong("communitySynced", 0L)
@@ -284,6 +313,27 @@ object Store {
             .apply()
     }
 
+    // ---------- Wi-Fi ----------
+
+    fun saveRoomReading(roomId: String, reading: RoomReading?) {
+        roomReadings.update { if (reading == null) it - roomId else it + (roomId to reading) }
+        val o = JSONObject()
+        roomReadings.value.forEach { (k, r) ->
+            o.put(k, JSONObject().put("a", r.avg).put("mn", r.min).put("mx", r.max).put("t", r.time).put("b", r.band).put("l", r.linkMbps))
+        }
+        prefs.edit().putString("roomReadings", o.toString()).apply()
+    }
+
+    fun clearRoomReadings() {
+        roomReadings.value = emptyMap()
+        prefs.edit().remove("roomReadings").apply()
+    }
+
+    fun rememberDevices(keys: Collection<String>) {
+        knownDevices.update { it + keys }
+        prefs.edit().putStringSet("knownDevices", knownDevices.value).apply()
+    }
+
     // ---------- Trackers ----------
 
     fun allowDomain(domain: String) {
@@ -311,9 +361,15 @@ object Store {
             .apply()
     }
 
-    fun recordDns(domain: String, app: String, blocked: Boolean) {
-        dnsLog.update { (listOf(DnsEvent(System.currentTimeMillis(), domain, app, blocked)) + it).take(MAX_DNS_LOG) }
-        if (!blocked) return
+    fun setSleeping(pkg: String, asleep: Boolean) {
+        if (pkg.isBlank()) return
+        sleepingApps.update { if (asleep) it + pkg else it - pkg }
+        prefs.edit().putStringSet("sleepingApps", sleepingApps.value).apply()
+    }
+
+    fun recordDns(domain: String, app: String, blocked: Boolean, countAsTracker: Boolean = blocked, note: String = "") {
+        dnsLog.update { (listOf(DnsEvent(System.currentTimeMillis(), domain, app, blocked, note)) + it).take(MAX_DNS_LOG) }
+        if (!blocked || !countAsTracker) return
         synchronized(this) {
             val day = today()
             if (day != trackerDay) {

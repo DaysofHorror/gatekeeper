@@ -10,6 +10,7 @@ import android.provider.Settings
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Wifi
 import androidx.core.app.NotificationManagerCompat
 import uk.co.bedroomcodestudios.gatekeeper.net.Community
 import uk.co.bedroomcodestudios.gatekeeper.watch.GuardListenerService
@@ -28,6 +29,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.sp
 import uk.co.bedroomcodestudios.gatekeeper.vpn.ShieldVpnService
 
 /** Turning the guards on and off. */
@@ -82,6 +84,7 @@ private val tabs = listOf(
     Tab("Check", Icons.Outlined.Search),
     Tab("Trackers", Icons.Outlined.VisibilityOff),
     Tab("Privacy", Icons.Outlined.Lock),
+    Tab("Wi-Fi", Icons.Outlined.Wifi),
 )
 
 class MainActivity : ComponentActivity() {
@@ -89,11 +92,13 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val ACTION_CHECK = "uk.co.bedroomcodestudios.gatekeeper.CHECK"
         const val EXTRA_CHECK_TEXT = "check_text"
+        const val ACTION_REPORT = "uk.co.bedroomcodestudios.gatekeeper.REPORT"
     }
 
     private val currentTab = mutableIntStateOf(0)
     private val sharedText = mutableStateOf<String?>(null)
     private val resumeTick = mutableIntStateOf(0)
+    private val showReport = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -101,7 +106,7 @@ class MainActivity : ComponentActivity() {
         Community.sync()
         setContent {
             GatekeeperTheme {
-                AppRoot(currentTab, sharedText, resumeTick.intValue)
+                AppRoot(currentTab, sharedText, resumeTick.intValue, showReport)
             }
         }
     }
@@ -117,6 +122,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
+        if (intent?.action == ACTION_REPORT) {
+            currentTab.intValue = 0
+            showReport.value = true
+            return
+        }
         val text = when (intent?.action) {
             Intent.ACTION_SEND -> {
                 val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT)
@@ -135,7 +145,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun AppRoot(tab: MutableIntState, shared: MutableState<String?>, resumeTick: Int) {
+private fun AppRoot(tab: MutableIntState, shared: MutableState<String?>, resumeTick: Int, showReport: MutableState<Boolean>) {
     Scaffold(
         containerColor = GK.Night,
         bottomBar = {
@@ -145,7 +155,8 @@ private fun AppRoot(tab: MutableIntState, shared: MutableState<String?>, resumeT
                         selected = tab.intValue == i,
                         onClick = { tab.intValue = i },
                         icon = { Icon(t.icon, contentDescription = t.label) },
-                        label = { Text(t.label, maxLines = 1) },
+                        label = { Text(t.label, maxLines = 1, fontSize = 11.sp) },
+                        alwaysShowLabel = true,
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = GK.Night,
                             selectedTextColor = GK.Gold,
@@ -165,11 +176,12 @@ private fun AppRoot(tab: MutableIntState, shared: MutableState<String?>, resumeT
         ) {
             Crossfade(targetState = tab.intValue, animationSpec = tween(280), label = "tabs") { current ->
                 when (current) {
-                    0 -> HomeScreen(resumeTick) { tab.intValue = it }
+                    0 -> HomeScreen(resumeTick, showReport) { tab.intValue = it }
                     1 -> CallsScreen(resumeTick)
                     2 -> CheckScreen(shared)
                     3 -> TrackersScreen()
-                    else -> PrivacyScreen(resumeTick)
+                    4 -> PrivacyScreen(resumeTick)
+                    else -> WifiScreen()
                 }
             }
         }
