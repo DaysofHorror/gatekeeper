@@ -22,6 +22,10 @@ import androidx.compose.ui.unit.sp
 import uk.co.bedroomcodestudios.gatekeeper.data.DnsEvent
 import uk.co.bedroomcodestudios.gatekeeper.data.Store
 import uk.co.bedroomcodestudios.gatekeeper.vpn.Blocklist
+import uk.co.bedroomcodestudios.gatekeeper.vpn.Category
+import uk.co.bedroomcodestudios.gatekeeper.vpn.TrackerInfo
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -36,6 +40,7 @@ fun TrackersScreen() {
     val custom by Store.customBlockDomains.collectAsState()
     var blockedOnly by remember { mutableStateOf(true) }
     var selected by remember { mutableStateOf<DnsEvent?>(null) }
+    var confirmReset by remember { mutableStateOf(false) }
     val timeFormat = remember { SimpleDateFormat("HH:mm:ss", Locale.UK) }
 
     LaunchedEffect(Unit) { Blocklist.load(context) }
@@ -83,7 +88,12 @@ fun TrackersScreen() {
         }
 
         if (today.isNotEmpty()) {
-            item { SectionLabel("Trackers blocked today, by app") }
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { SectionLabel("Trackers blocked today, by app") }
+                    TextButton(onClick = { confirmReset = true }) { Text("Reset", color = GK.Gold) }
+                }
+            }
             item {
                 Panel {
                     val max = (today.values.maxOrNull() ?: 1).coerceAtLeast(1)
@@ -113,6 +123,9 @@ fun TrackersScreen() {
                 Box(Modifier.weight(1f)) { SectionLabel("Live activity") }
                 TextButton(onClick = { blockedOnly = !blockedOnly }) {
                     Text(if (blockedOnly) "Show all" else "Blocked only", color = GK.Gold)
+                }
+                if (log.isNotEmpty()) {
+                    TextButton(onClick = { Store.clearDnsLog() }) { Text("Clear", color = GK.Gold) }
                 }
             }
         }
@@ -166,27 +179,101 @@ fun TrackersScreen() {
         item { Spacer(Modifier.height(24.dp)) }
     }
 
-    selected?.let { e ->
+    if (confirmReset) {
         AlertDialog(
-            onDismissRequest = { selected = null },
+            onDismissRequest = { confirmReset = false },
             containerColor = GK.Panel,
-            title = { Text(e.domain, color = GK.Text, fontSize = 18.sp) },
-            text = {
-                Text(
-                    if (e.blocked) "${e.app} tried to contact this server and Gatekeeper blocked it. If ${e.app} stops working properly, allow it."
-                    else "${e.app} contacted this server. If you think it's a tracker, block it.",
-                    color = GK.Muted,
-                )
-            },
+            title = { Text("Reset today's counts?", color = GK.Text) },
+            text = { Text("Clears the per-app totals for today. Your all-time total is kept.", color = GK.Muted) },
             confirmButton = {
-                TextButton(onClick = {
-                    if (e.blocked) Store.allowDomain(e.domain) else Store.blockDomain(e.domain)
-                    selected = null
-                }) { Text(if (e.blocked) "Always allow" else "Always block", color = GK.Gold) }
+                TextButton(onClick = { Store.resetTrackersToday(); confirmReset = false }) { Text("Reset", color = GK.Gold) }
             },
-            dismissButton = {
-                TextButton(onClick = { selected = null }) { Text("Cancel", color = GK.Muted) }
-            },
+            dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Cancel", color = GK.Muted) } },
         )
     }
+
+    selected?.let { e -> TrackerSheet(e, log) { selected = null } }
+}
+
+@Composable
+private fun TrackerSheet(e: DnsEvent, log: List<DnsEvent>, onClose: () -> Unit) {
+    val reported = remember(e.domain) { Blocklist.isReportedScam(e.domain) }
+    val details = remember(e.domain, reported) { TrackerInfo.lookup(e.domain, reported) }
+    val base = remember(e.domain) { TrackerInfo.baseDomain(e.domain) }
+    val why = remember(e.domain) { Blocklist.reason(e.domain) }
+    val sameBase = log.filter { TrackerInfo.baseDomain(it.domain) == base }
+    val askedBy = sameBase.groupingBy { it.app }.eachCount().entries.sortedByDescending { it.value }
+    val catColor = when {
+        details == null -> GK.Muted
+        details.category == Category.SCAM -> GK.Danger
+        details.category.tracker -> GK.Caution
+        else -> GK.Safe
+    }
+    val catBg = when {
+        details == null -> GK.Card
+        details.category == Category.SCAM -> GK.DangerDeep
+        details.category.tracker -> GK.CautionDeep
+        else -> GK.SafeDeep
+    }
+
+    AlertDialog(
+        onDismissRequest = onClose,
+        containerColor = GK.Panel,
+        title = {
+            Column {
+                Text(details?.company ?: base, color = GK.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Pill(details?.category?.label ?: "Unknown", catColor, catBg)
+                    if (e.blocked) Pill("Blocked", GK.Danger, GK.DangerDeep) else Pill("Allowed", GK.Safe, GK.SafeDeep)
+                }
+            }
+        },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("WHAT IT DOES", color = GK.Muted, fontSize = 11.sp, letterSpacing = 1.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    details?.whatItDoes
+                        ?: (TrackerInfo.guessFromName(e.domain)?.let { "Not in Gatekeeper's guide yet. $it" }
+                            ?: "Not in Gatekeeper's guide yet. It belongs to $base. If you don't recognise it and the app works without it, blocking it is safe."),
+                    color = GK.Text, fontSize = 14.sp,
+                )
+
+                Spacer(Modifier.height(14.dp))
+                Text("FULL ADDRESS", color = GK.Muted, fontSize = 11.sp, letterSpacing = 1.sp, fontWeight = FontWeight.SemiBold)
+                Text(e.domain, color = GK.Gold, fontSize = 13.sp)
+                if (e.domain != base) {
+                    Text("A server belonging to $base", color = GK.Muted, fontSize = 12.sp)
+                }
+
+                Spacer(Modifier.height(14.dp))
+                Text("WHY ${if (e.blocked) "BLOCKED" else "ALLOWED"}", color = GK.Muted, fontSize = 11.sp, letterSpacing = 1.sp, fontWeight = FontWeight.SemiBold)
+                Text(why, color = GK.Text, fontSize = 13.sp)
+
+                Spacer(Modifier.height(14.dp))
+                Text("APPS THAT CONTACTED $base".uppercase(), color = GK.Muted, fontSize = 11.sp, letterSpacing = 1.sp, fontWeight = FontWeight.SemiBold)
+                askedBy.take(6).forEach { (app, count) ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                        Text(app, color = GK.Text, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        Text("$count×", color = GK.Gold, fontSize = 13.sp)
+                    }
+                }
+
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    "Gatekeeper sees which server an app contacts, not the content, so it can't show the ad itself.",
+                    color = GK.Muted, fontSize = 11.sp,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                if (e.blocked) Store.allowDomain(e.domain) else Store.blockDomain(base)
+                onClose()
+            }) { Text(if (e.blocked) "Always allow" else "Block $base", color = GK.Gold) }
+        },
+        dismissButton = {
+            TextButton(onClick = onClose) { Text("Close", color = GK.Muted) }
+        },
+    )
 }

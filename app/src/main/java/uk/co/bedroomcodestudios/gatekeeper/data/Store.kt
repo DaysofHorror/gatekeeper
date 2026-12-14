@@ -344,6 +344,13 @@ object Store {
         dnsLog.value = emptyList()
     }
 
+    fun resetTrackersToday() {
+        synchronized(this) {
+            trackersToday.value = emptyMap()
+            flushTrackers()
+        }
+    }
+
     // ---------- Checks ----------
 
     fun countCheck() {

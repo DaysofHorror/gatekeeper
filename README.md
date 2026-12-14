@@ -1,6 +1,6 @@
 # Gatekeeper: Scam & Tracker Shield
 
-**Bedroom Code Studios** · Android 10+ · v1.1
+**Bedroom Code Studios** · Android 10+ · v1.2
 
 Gatekeeper stands between your phone and the people trying to scam or track you.
 
@@ -13,6 +13,7 @@ Gatekeeper stands between your phone and the people trying to scam or track you.
 | **Shared scam reports** *(v1.1)* | Report scam numbers and websites with one tap. Everyone's reports are blocked by the call guard and firewall and flagged by the checker. Server: `server/` folder. |
 | **Mic & camera log** *(v1.1)* | Records every time the microphone or camera switches on, which app was on screen and whether the screen was off. |
 | **Password leak check** *(v1.1)* | Checks a password against 900M+ leaked passwords without it ever leaving the phone (k-anonymity). |
+| **Tracker guide** *(v1.2)* | Tap any entry in Live activity to see which company runs the server, what it does, why it was blocked and which apps contacted it. |
 | **Dashboard** | Animated protection status, today's blocked calls, trackers and scam warnings, and the "nosiest" apps. |
 
 ## Building the APK

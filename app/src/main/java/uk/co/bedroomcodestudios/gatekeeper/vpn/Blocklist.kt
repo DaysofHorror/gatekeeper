@@ -37,4 +37,34 @@ object Blocklist {
         }
         return false
     }
+
+    /** Why a domain is (or isn't) blocked, in plain English. */
+    fun reason(domain: String): String {
+        val allow = Store.allowDomains.value
+        val custom = Store.customBlockDomains.value
+        val reported = Store.communityDomains.value
+        var d = domain.lowercase().trimEnd('.')
+        while (d.isNotEmpty()) {
+            if (d in allow) return "You chose to always allow $d"
+            if (d in custom) return "You chose to always block $d"
+            if (d in reported) return "Reported as a scam site by Gatekeeper users"
+            if (d in builtIn) return "On Gatekeeper's built-in tracker list ($d)"
+            val dot = d.indexOf('.')
+            if (dot < 0) break
+            d = d.substring(dot + 1)
+        }
+        return "Not on any block list"
+    }
+
+    fun isReportedScam(domain: String): Boolean {
+        val reported = Store.communityDomains.value
+        var d = domain.lowercase().trimEnd('.')
+        while (d.isNotEmpty()) {
+            if (d in reported) return true
+            val dot = d.indexOf('.')
+            if (dot < 0) break
+            d = d.substring(dot + 1)
+        }
+        return false
+    }
 }
