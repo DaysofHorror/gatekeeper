@@ -70,7 +70,7 @@ fun HomeScreen(resumeTick: Int, showReport: MutableState<Boolean>, goTo: (Int) -
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp)
     ) {
-        ScreenTitle("Gatekeeper", "Scam & Tracker Shield")
+        ScreenTitle("Gatekeeper", "Scam & Tracker Shield · v${uk.co.bedroomcodestudios.gatekeeper.BuildConfig.VERSION_NAME} (build ${uk.co.bedroomcodestudios.gatekeeper.BuildConfig.BUILD_NUMBER})")
 
         // Status hero
         Column(
