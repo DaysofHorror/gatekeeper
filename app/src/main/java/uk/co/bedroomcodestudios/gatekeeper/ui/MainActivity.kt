@@ -1,10 +1,19 @@
 package uk.co.bedroomcodestudios.gatekeeper.ui
 
 import android.app.role.RoleManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.VpnService
 import android.os.Bundle
+import android.provider.Settings
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.material.icons.outlined.Lock
+import androidx.core.app.NotificationManagerCompat
+import uk.co.bedroomcodestudios.gatekeeper.net.Community
+import uk.co.bedroomcodestudios.gatekeeper.watch.GuardListenerService
+import uk.co.bedroomcodestudios.gatekeeper.watch.SensorWatch
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
@@ -44,6 +53,25 @@ object Guards {
     fun stopFirewall(context: Context) {
         context.startService(Intent(context, ShieldVpnService::class.java).setAction(ShieldVpnService.ACTION_STOP))
     }
+
+    /** Message watch needs "notification access". */
+    fun watchOn(context: Context): Boolean =
+        NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
+
+    fun watchSettingsIntent(context: Context): Intent {
+        val component = ComponentName(context, GuardListenerService::class.java).flattenToString()
+        return Intent("android.settings.NOTIFICATION_LISTENER_DETAIL_SETTINGS")
+            .putExtra("android.provider.extra.NOTIFICATION_LISTENER_COMPONENT_NAME", component)
+    }
+
+    fun watchListIntent(): Intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+
+    fun usageAccessOn(context: Context): Boolean = SensorWatch.hasUsageAccess(context)
+
+    fun usageAccessIntent(): Intent = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
+
+    fun appInfoIntent(context: Context): Intent =
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + context.packageName))
 }
 
 private data class Tab(val label: String, val icon: ImageVector)
@@ -53,9 +81,15 @@ private val tabs = listOf(
     Tab("Calls", Icons.Outlined.Phone),
     Tab("Check", Icons.Outlined.Search),
     Tab("Trackers", Icons.Outlined.VisibilityOff),
+    Tab("Privacy", Icons.Outlined.Lock),
 )
 
 class MainActivity : ComponentActivity() {
+
+    companion object {
+        const val ACTION_CHECK = "uk.co.bedroomcodestudios.gatekeeper.CHECK"
+        const val EXTRA_CHECK_TEXT = "check_text"
+    }
 
     private val currentTab = mutableIntStateOf(0)
     private val sharedText = mutableStateOf<String?>(null)
@@ -64,6 +98,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         handleIntent(intent)
+        Community.sync()
         setContent {
             GatekeeperTheme {
                 AppRoot(currentTab, sharedText, resumeTick.intValue)
@@ -89,6 +124,7 @@ class MainActivity : ComponentActivity() {
                 listOfNotNull(subject, body).joinToString("\n").ifBlank { null }
             }
             Intent.ACTION_PROCESS_TEXT -> intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()
+            ACTION_CHECK -> intent.getStringExtra(EXTRA_CHECK_TEXT)
             else -> null
         }
         if (text != null) {
@@ -109,7 +145,7 @@ private fun AppRoot(tab: MutableIntState, shared: MutableState<String?>, resumeT
                         selected = tab.intValue == i,
                         onClick = { tab.intValue = i },
                         icon = { Icon(t.icon, contentDescription = t.label) },
-                        label = { Text(t.label) },
+                        label = { Text(t.label, maxLines = 1) },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = GK.Night,
                             selectedTextColor = GK.Gold,
@@ -127,11 +163,14 @@ private fun AppRoot(tab: MutableIntState, shared: MutableState<String?>, resumeT
                 .padding(padding)
                 .fillMaxSize()
         ) {
-            when (tab.intValue) {
-                0 -> HomeScreen(resumeTick) { tab.intValue = it }
-                1 -> CallsScreen(resumeTick)
-                2 -> CheckScreen(shared)
-                else -> TrackersScreen()
+            Crossfade(targetState = tab.intValue, animationSpec = tween(280), label = "tabs") { current ->
+                when (current) {
+                    0 -> HomeScreen(resumeTick) { tab.intValue = it }
+                    1 -> CallsScreen(resumeTick)
+                    2 -> CheckScreen(shared)
+                    3 -> TrackersScreen()
+                    else -> PrivacyScreen(resumeTick)
+                }
             }
         }
     }

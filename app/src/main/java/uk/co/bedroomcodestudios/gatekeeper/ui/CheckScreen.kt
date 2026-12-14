@@ -2,7 +2,11 @@ package uk.co.bedroomcodestudios.gatekeeper.ui
 
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -26,16 +30,24 @@ import uk.co.bedroomcodestudios.gatekeeper.check.Level
 import uk.co.bedroomcodestudios.gatekeeper.check.ScamAnalyzer
 import uk.co.bedroomcodestudios.gatekeeper.check.Verdict
 import uk.co.bedroomcodestudios.gatekeeper.data.Store
+import uk.co.bedroomcodestudios.gatekeeper.net.Community
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun CheckScreen(shared: MutableState<String?>) {
     val context = LocalContext.current
     var input by remember { mutableStateOf("") }
     var verdict by remember { mutableStateOf<Verdict?>(null) }
+    var checkedText by remember { mutableStateOf("") }
+    val alerts by Store.alerts.collectAsState()
+    val timeFormat = remember { SimpleDateFormat("d MMM, HH:mm", Locale.UK) }
 
     fun checkText(text: String) {
         if (text.isBlank()) return
         verdict = ScamAnalyzer.analyse(text)
+        checkedText = text
         Store.countCheck()
     }
 
@@ -83,7 +95,41 @@ fun CheckScreen(shared: MutableState<String?>) {
             }
         }
 
-        verdict?.let { VerdictView(it) }
+        verdict?.let { v -> key(v) { VerdictView(v, checkedText) } }
+
+        if (alerts.isNotEmpty()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { SectionLabel("Recent warnings") }
+                TextButton(onClick = { Store.clearAlerts() }) { Text("Clear", color = GK.Gold) }
+            }
+            alerts.take(15).forEachIndexed { i, a ->
+                Reveal(i) {
+                    val danger = a.level == "DANGER"
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp)
+                            .background(GK.Card, RoundedCornerShape(14.dp))
+                            .clickable {
+                                input = a.text
+                                checkText(a.text)
+                            }
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                if (a.title.isNotBlank()) a.title else a.source,
+                                color = GK.Text, fontWeight = FontWeight.Medium, maxLines = 1,
+                            )
+                            Text("${a.source} · ${timeFormat.format(Date(a.time))} · ${a.reason}", color = GK.Muted, fontSize = 12.sp, maxLines = 2)
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        if (danger) Pill("Scam", GK.Danger, GK.DangerDeep) else Pill("Suspicious", GK.Caution, GK.CautionDeep)
+                    }
+                }
+            }
+        }
 
         SectionLabel("Golden rules")
         Panel {
@@ -104,7 +150,14 @@ fun CheckScreen(shared: MutableState<String?>) {
 }
 
 @Composable
-private fun VerdictView(v: Verdict) {
+private fun VerdictView(v: Verdict, checkedText: String) {
+    var meterTarget by remember { mutableStateOf(0f) }
+    LaunchedEffect(Unit) { meterTarget = v.score / 100f }
+    val meter by animateFloatAsState(meterTarget, tween(1100, easing = FastOutSlowInEasing), label = "meter")
+    var reportState by remember { mutableStateOf<String?>(null) }
+    val reportNumbers = remember(checkedText) { ScamAnalyzer.numbersIn(checkedText) }
+    val reportDomains = remember(checkedText) { ScamAnalyzer.domainsIn(checkedText) }
+
     val (title, sub, color, deep) = when (v.level) {
         Level.DANGER -> Quad("Likely a scam", "Don't tap any links or reply.", GK.Danger, GK.DangerDeep)
         Level.SUSPICIOUS -> Quad("Suspicious", "Some warning signs. Treat with care.", GK.Caution, GK.CautionDeep)
@@ -121,6 +174,7 @@ private fun VerdictView(v: Verdict) {
     }
 
     Spacer(Modifier.height(16.dp))
+    Reveal(0) {
     Column(
         Modifier
             .fillMaxWidth()
@@ -140,22 +194,63 @@ private fun VerdictView(v: Verdict) {
         }
         Spacer(Modifier.height(10.dp))
         LinearProgressIndicator(
-            progress = { v.score / 100f },
+            progress = { meter },
             color = color,
             trackColor = GK.Night,
             modifier = Modifier.fillMaxWidth().height(6.dp),
         )
     }
+    }
 
     if (v.findings.isNotEmpty()) {
         SectionLabel("Why")
-        v.findings.forEach { f ->
+        v.findings.forEachIndexed { i, f ->
+            Reveal(i + 1) {
             Panel {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(f.title, color = GK.Text, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                     Pill("+${f.weight}", color, deep)
                 }
                 Text(f.detail, color = GK.Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+            }
+            }
+        }
+    }
+
+    if (v.level != Level.LOW && (reportNumbers.isNotEmpty() || reportDomains.isNotEmpty())) {
+        Spacer(Modifier.height(8.dp))
+        Panel {
+            Text("Help protect others", color = GK.Text, fontWeight = FontWeight.SemiBold)
+            Text(
+                "Report the " + listOfNotNull(
+                    if (reportNumbers.isNotEmpty()) "number" + (if (reportNumbers.size > 1) "s" else "") else null,
+                    if (reportDomains.isNotEmpty()) "website" + (if (reportDomains.size > 1) "s" else "") else null,
+                ).joinToString(" and ") + " in this message. Only those are sent, never the message itself.",
+                color = GK.Muted, fontSize = 13.sp,
+            )
+            Spacer(Modifier.height(10.dp))
+            val state = reportState
+            if (state == null) {
+                Button(
+                    onClick = {
+                        reportState = "Sending…"
+                        val total = reportNumbers.size + reportDomains.size
+                        var finished = 0
+                        var anyOk = false
+                        val onDone: (Boolean) -> Unit = { ok ->
+                            finished++
+                            if (ok) anyOk = true
+                            if (finished == total) {
+                                reportState = if (anyOk) "Reported. Thank you!" else "Saved on this phone. Couldn't reach the server, so others won't see it yet."
+                            }
+                        }
+                        reportNumbers.forEach { Community.report("number", it, v.findings.firstOrNull()?.title ?: "", onDone) }
+                        reportDomains.forEach { Community.report("link", it, v.findings.firstOrNull()?.title ?: "", onDone) }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = GK.Danger, contentColor = GK.Night),
+                ) { Text("Report as scam") }
+            } else {
+                Text(state, color = GK.Gold, fontWeight = FontWeight.Medium)
             }
         }
     }

@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -22,6 +23,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import uk.co.bedroomcodestudios.gatekeeper.data.Store
+import uk.co.bedroomcodestudios.gatekeeper.net.Community
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -34,6 +36,8 @@ fun CallsScreen(resumeTick: Int) {
     val settings by Store.callSettings.collectAsState()
     val blockList by Store.blockList.collectAsState()
     val log by Store.callLog.collectAsState()
+    val community by Store.communityNumbers.collectAsState()
+    var reported by remember { mutableStateOf(setOf<String>()) }
 
     var newNumber by remember { mutableStateOf("") }
     var newLabel by remember { mutableStateOf("") }
@@ -76,6 +80,13 @@ fun CallsScreen(resumeTick: Int) {
                 }
                 ToggleRow("Block scam-prone UK ranges", "070 personal numbers, 0871-0873 and 09 premium rate", settings.blockSuspiciousRanges) { on ->
                     Store.updateCallSettings { it.copy(blockSuspiciousRanges = on) }
+                }
+                ToggleRow(
+                    "Block numbers reported by others",
+                    "${community.size} scam numbers reported by Gatekeeper users",
+                    settings.blockCommunityNumbers,
+                ) { on ->
+                    Store.updateCallSettings { it.copy(blockCommunityNumbers = on) }
                 }
                 ToggleRow("Block international calls", "Any number not starting +44 / 0", settings.blockInternational) { on ->
                     Store.updateCallSettings { it.copy(blockInternational = on) }
@@ -160,7 +171,8 @@ fun CallsScreen(resumeTick: Int) {
                 )
             }
         }
-        items(log) { e ->
+        itemsIndexed(log) { i, e ->
+            Reveal(if (i < 8) i else 0) {
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -177,6 +189,17 @@ fun CallsScreen(resumeTick: Int) {
                 if (!e.blocked && e.number != "Withheld") {
                     TextButton(onClick = { Store.addBlocked(e.number, "") }) { Text("Block", color = GK.Gold, fontSize = 12.sp) }
                 }
+                if (e.number != "Withheld") {
+                    val done = e.number in reported || Community.cleanNumber(e.number) in community
+                    TextButton(
+                        enabled = !done,
+                        onClick = {
+                            reported = reported + e.number
+                            Community.report("number", e.number, "Reported from call log")
+                        },
+                    ) { Text(if (done) "Reported" else "Report", color = if (done) GK.Muted else GK.Danger, fontSize = 12.sp) }
+                }
+            }
             }
         }
         item { Spacer(Modifier.height(24.dp)) }

@@ -1,5 +1,8 @@
 package uk.co.bedroomcodestudios.gatekeeper.check
 
+import uk.co.bedroomcodestudios.gatekeeper.data.PhoneNumbers
+import uk.co.bedroomcodestudios.gatekeeper.data.Store
+
 enum class Level { LOW, SUSPICIOUS, DANGER }
 
 data class Finding(val title: String, val detail: String, val weight: Int)
@@ -143,10 +146,41 @@ object ScamAnalyzer {
         ),
     )
 
-    fun analyse(input: String): Verdict {
+    /** Phone numbers written in a message, normalised (e.g. "07700900123"). */
+    fun numbersIn(text: String): List<String> =
+        phoneRegex.findAll(text).map { PhoneNumbers.normalise(it.value) }.distinct().toList()
+
+    /** Website names in a message, without "www." */
+    fun domainsIn(text: String): List<String> =
+        extractLinks(text).map { hostOf(it).removePrefix("www.") }.filter { it.contains('.') }.distinct()
+
+    fun analyse(input: String, sender: String? = null): Verdict {
         val text = input.trim()
         val lower = text.lowercase()
         val findings = mutableListOf<Finding>()
+
+        // 0. Already reported by other Gatekeeper users.
+        val reportedNumbers = Store.communityNumbers.value
+        val reportedDomains = Store.communityDomains.value
+        val senderNumber = sender?.takeIf { s -> s.count { it.isDigit() } >= 6 }?.let { PhoneNumbers.normalise(it) }
+        val hitNumber = (listOfNotNull(senderNumber) + numbersIn(text)).firstOrNull { it in reportedNumbers }
+        if (hitNumber != null) {
+            findings += Finding(
+                "Number reported by Gatekeeper users",
+                "$hitNumber has been reported as a scam by other people using Gatekeeper.",
+                50,
+            )
+        }
+        val hitDomain = domainsIn(text).firstOrNull { d ->
+            reportedDomains.any { r -> d == r || d.endsWith(".$r") }
+        }
+        if (hitDomain != null) {
+            findings += Finding(
+                "Website reported by Gatekeeper users",
+                "$hitDomain has been reported as a scam site by other people using Gatekeeper.",
+                55,
+            )
+        }
 
         // 1. Wording patterns.
         for (rule in textRules) {

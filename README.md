@@ -1,6 +1,6 @@
 # Gatekeeper: Scam & Tracker Shield
 
-**Bedroom Code Studios** · Android 10+ · v1.0
+**Bedroom Code Studios** · Android 10+ · v1.1
 
 Gatekeeper stands between your phone and the people trying to scam or track you.
 
@@ -9,7 +9,11 @@ Gatekeeper stands between your phone and the people trying to scam or track you.
 | **Call guard** | Rejects calls from your block list, withheld numbers, scam-prone UK ranges (070, 0871-0873, 09), optionally international numbers, or everyone outside your contacts. Logs every call it screens. |
 | **Scam checker** | Share any text, email or link to Gatekeeper (or select text → *Check with Gatekeeper*). It scores it against common UK scam patterns: fake delivery fees, "Hi Mum", bank scares, fake HMRC/DVLA, lookalike web addresses, shortened links and more. Runs entirely on the phone. |
 | **Tracker firewall** | An on-phone VPN that answers only DNS lookups. Requests to 150+ known tracking and advertising servers are blocked in every app, and you can see which app tried to contact what. |
-| **Dashboard** | Protection status, today's blocked calls and trackers, and the "nosiest" apps. |
+| **Message watch** *(v1.1)* | Checks new texts and emails as they arrive (Messages, WhatsApp, Gmail, Outlook and more) and pops up a warning if one looks like a scam. |
+| **Shared scam reports** *(v1.1)* | Report scam numbers and websites with one tap. Everyone's reports are blocked by the call guard and firewall and flagged by the checker. Server: `server/` folder. |
+| **Mic & camera log** *(v1.1)* | Records every time the microphone or camera switches on, which app was on screen and whether the screen was off. |
+| **Password leak check** *(v1.1)* | Checks a password against 900M+ leaked passwords without it ever leaving the phone (k-anonymity). |
+| **Dashboard** | Animated protection status, today's blocked calls, trackers and scam warnings, and the "nosiest" apps. |
 
 ## Building the APK
 
@@ -41,10 +45,12 @@ app/src/main/java/uk/co/bedroomcodestudios/gatekeeper/
 app/src/main/assets/trackers.txt   built-in tracker blocklist (one domain per line)
 ```
 
-## Ideas for next versions
+## Shared reports server
 
-- Scam warnings that pop up automatically when a suspicious text arrives
-- Email guard (link with Mailsmith / Gmail)
-- Shared scam-number and scam-link reports between users
-- Microphone and camera access log
-- Data-breach check (Tracesmith)
+Upload `server/gatekeeper/` to the top level of bedroomcodestudios.co.uk with FileZilla, so these work:
+
+- `https://bedroomcodestudios.co.uk/gatekeeper/api/`: health check
+- `.../api/report.php`: receives reports
+- `.../api/feed.php`: the list every phone downloads (every 6 hours)
+
+Reports are stored in `gatekeeper/data/reports.json`, which is blocked from the web. Change `GK_MIN_REPORTERS` in `api/store.php` to 2 or 3 once other people use the app, so one person can't get a number blocked for everyone.

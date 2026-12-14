@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -54,6 +55,14 @@ fun TrackersScreen() {
 
         item {
             Panel {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    RadarSweep(active = running, color = if (running) GK.Gold else GK.Muted, size = 52.dp)
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(if (running) "Scanning for trackers" else "Firewall paused", color = GK.Text, fontWeight = FontWeight.SemiBold)
+                        Text("${today.values.sum()} blocked today", color = GK.Muted, fontSize = 13.sp)
+                    }
+                }
                 ToggleRow(
                     title = if (running) "Firewall is on" else "Firewall is off",
                     detail = "Blocks ${Blocklist.size} known tracking and advertising servers. Works on the phone itself, so nothing is sent to us.",
@@ -116,7 +125,8 @@ fun TrackersScreen() {
                 )
             }
         }
-        items(shown.take(200)) { e ->
+        itemsIndexed(shown.take(200)) { i, e ->
+            Reveal(if (i < 8) i else 0) {
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -132,6 +142,7 @@ fun TrackersScreen() {
                 }
                 Spacer(Modifier.width(8.dp))
                 if (e.blocked) Pill("Blocked", GK.Danger, GK.DangerDeep) else Pill("Allowed", GK.Safe, GK.SafeDeep)
+            }
             }
         }
 

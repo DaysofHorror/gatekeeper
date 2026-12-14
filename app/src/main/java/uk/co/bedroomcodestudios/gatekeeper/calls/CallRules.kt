@@ -39,6 +39,10 @@ object CallRules {
         val contact = isContact(context, rawNumber)
         if (contact) return CallDecision(false, "In your contacts")
 
+        if (settings.blockCommunityNumbers && number in Store.communityNumbers.value) {
+            return CallDecision(true, "Reported as a scam by Gatekeeper users")
+        }
+
         if (settings.blockSuspiciousRanges) {
             suspiciousPrefixes.firstOrNull { number.startsWith(it.first) }?.let {
                 return CallDecision(true, it.second)
