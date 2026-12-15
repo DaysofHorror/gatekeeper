@@ -1,5 +1,8 @@
 package uk.co.bedroomcodestudios.gatekeeper.vpn
 
+import uk.co.bedroomcodestudios.gatekeeper.xray.TrackerHit
+import uk.co.bedroomcodestudios.gatekeeper.xray.TrackerLog
+
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
@@ -91,6 +94,7 @@ class ShieldVpnService : VpnService() {
         pool = null
         Store.flushTrackers()
         Stats.flush()
+        TrackerLog.flush()
     }
 
     override fun onRevoke() {
@@ -142,13 +146,22 @@ class ShieldVpnService : VpnService() {
         if (Blocklist.isBlocked(q.domain)) {
             write(output, DnsPacket.wrapReply(q, DnsPacket.blockedReply(q)))
             Store.recordDns(q.domain, app, blocked = true)
-            Stats.record(app, pkg, blocked = true, company = info?.company ?: TrackerInfo.baseDomain(q.domain))
+            val company = info?.company ?: TrackerInfo.baseDomain(q.domain)
+            Stats.record(app, pkg, blocked = true, company = company)
+            logHit(q.domain, company, app, pkg, blocked = true)
             return
         }
         val reply = forward(q.payload, q.domain) ?: return
         write(output, DnsPacket.wrapReply(q, reply))
         Store.recordDns(q.domain, app, blocked = false)
-        Stats.record(app, pkg, blocked = false, company = info?.takeIf { it.category.tracker }?.company)
+        val trackerCompany = info?.takeIf { it.category.tracker }?.company
+        Stats.record(app, pkg, blocked = false, company = trackerCompany)
+        if (trackerCompany != null) logHit(q.domain, trackerCompany, app, pkg, blocked = false)
+    }
+
+    private fun logHit(domain: String, company: String, app: String, pkg: String?, blocked: Boolean) {
+        val screenOn = try { getSystemService(android.os.PowerManager::class.java)?.isInteractive ?: true } catch (e: Exception) { true }
+        TrackerLog.record(TrackerHit(System.currentTimeMillis(), TrackerInfo.baseDomain(domain), company, app, pkg ?: "", !screenOn, blocked))
     }
 
     /** Home-network names (device names, router) must be answered by the router, not the internet. */

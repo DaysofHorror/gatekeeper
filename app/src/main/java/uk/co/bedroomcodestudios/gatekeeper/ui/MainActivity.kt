@@ -94,6 +94,7 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_CHECK_TEXT = "check_text"
         const val ACTION_REPORT = "uk.co.bedroomcodestudios.gatekeeper.REPORT"
         const val ACTION_DEVICES = "uk.co.bedroomcodestudios.gatekeeper.DEVICES"
+        const val ACTION_SPY = "uk.co.bedroomcodestudios.gatekeeper.SPY"
     }
 
     private val currentTab = mutableIntStateOf(0)
@@ -101,6 +102,7 @@ class MainActivity : ComponentActivity() {
     private val resumeTick = mutableIntStateOf(0)
     private val showReport = mutableStateOf(false)
     private val wifiView = mutableIntStateOf(0)
+    private val showSpy = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -108,7 +110,7 @@ class MainActivity : ComponentActivity() {
         Community.sync()
         setContent {
             GatekeeperTheme {
-                AppRoot(currentTab, sharedText, resumeTick.intValue, showReport, wifiView)
+                AppRoot(currentTab, sharedText, resumeTick.intValue, showReport, wifiView, showSpy)
             }
         }
     }
@@ -124,6 +126,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
+        if (intent?.action == ACTION_SPY) {
+            currentTab.intValue = 4
+            showSpy.value = true
+            return
+        }
         if (intent?.action == ACTION_DEVICES) {
             currentTab.intValue = 5
             wifiView.intValue = 2
@@ -152,7 +159,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun AppRoot(tab: MutableIntState, shared: MutableState<String?>, resumeTick: Int, showReport: MutableState<Boolean>, wifiView: MutableIntState) {
+private fun AppRoot(tab: MutableIntState, shared: MutableState<String?>, resumeTick: Int, showReport: MutableState<Boolean>, wifiView: MutableIntState, showSpy: MutableState<Boolean>) {
     Scaffold(
         containerColor = GK.Night,
         bottomBar = {
@@ -187,7 +194,7 @@ private fun AppRoot(tab: MutableIntState, shared: MutableState<String?>, resumeT
                     1 -> CallsScreen(resumeTick)
                     2 -> CheckScreen(shared)
                     3 -> TrackersScreen()
-                    4 -> PrivacyScreen(resumeTick)
+                    4 -> PrivacyScreen(resumeTick, showSpy)
                     else -> WifiScreen(wifiView)
                 }
             }

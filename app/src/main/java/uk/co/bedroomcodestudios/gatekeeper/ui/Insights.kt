@@ -70,7 +70,7 @@ fun SegmentedTabs(options: List<String>, selected: Int, onSelect: (Int) -> Unit)
                     .padding(vertical = 9.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(label, color = fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text(label, color = fg, fontSize = if (options.size >= 5) 11.sp else 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
             }
         }
     }
@@ -202,10 +202,13 @@ fun CompanySheet(company: String, onClose: () -> Unit) {
                     described?.second ?: "A server Gatekeeper blocked. It isn't in the built-in guide yet.",
                     color = GK.Text, fontSize = 14.sp,
                 )
+                SheetLabel("What it typically collects")
+                DataTypeChips(uk.co.bedroomcodestudios.gatekeeper.xray.DataTypes.forCompany(company, described?.first))
                 Spacer(Modifier.height(14.dp))
                 Text("APPS THAT CONTACTED IT", color = GK.Muted, fontSize = 11.sp, letterSpacing = 1.sp, fontWeight = FontWeight.SemiBold)
                 val top = apps.maxOfOrNull { it.second }?.coerceAtLeast(1) ?: 1
                 apps.take(8).forEach { (app, n) -> BarRow(app, n, top, GK.Gold) }
+                TrackerTimeline(company, company)
             }
         },
         confirmButton = { TextButton(onClick = onClose) { Text("Close", color = GK.Gold) } },
@@ -310,6 +313,7 @@ fun AppSheet(a: AppSummary, onClose: () -> Unit) {
                     val top = sorted.first().value.coerceAtLeast(1)
                     sorted.take(10).forEachIndexed { i, (c, n) -> BarRow(c, n, top, BubblePalette[i % BubblePalette.size]) }
                 }
+                AppProfile(a.app, a.pkg, a.companies)
                 if (canSleep) {
                     Spacer(Modifier.height(10.dp))
                     ToggleRow(

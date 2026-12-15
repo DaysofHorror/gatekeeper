@@ -1,0 +1,186 @@
+# Tracking SDKs that apps build in, found by their code (class) names.
+# prefix|SDK name|company|category   (category = Category enum name)
+# --- Google
+com/google/android/gms/ads/|Google AdMob|Google|ADVERTISING
+com/google/ads/|Google Ads|Google|ADVERTISING
+com/google/android/ads/mediationtestsuite/|AdMob Mediation|Google|ADVERTISING
+com/google/firebase/analytics/|Firebase Analytics|Google|ANALYTICS
+com/google/android/gms/measurement/|Google App Measurement|Google|ANALYTICS
+com/google/android/gms/analytics/|Google Analytics|Google|ANALYTICS
+com/google/firebase/crashlytics/|Firebase Crashlytics|Google|CRASH
+com/crashlytics/|Crashlytics|Google|CRASH
+com/google/firebase/perf/|Firebase Performance|Google|ANALYTICS
+com/google/android/gms/tagmanager/|Google Tag Manager|Google|ANALYTICS
+com/google/ads/interactivemedia/|Google IMA (video ads)|Google|ADVERTISING
+com/google/android/libraries/places/|Google Places|Google|SERVICE
+# --- Meta
+com/facebook/appevents/|Facebook App Events|Meta|SOCIAL
+com/facebook/ads/|Facebook Audience Network|Meta|ADVERTISING
+com/facebook/login/|Facebook Login|Meta|SOCIAL
+com/facebook/share/|Facebook Share|Meta|SOCIAL
+com/facebook/marketing/|Facebook Marketing|Meta|ADVERTISING
+com/facebook/analytics/|Facebook Analytics|Meta|ANALYTICS
+# --- Attribution
+com/appsflyer/|AppsFlyer|AppsFlyer|ATTRIBUTION
+com/adjust/sdk/|Adjust|Adjust|ATTRIBUTION
+io/branch/|Branch|Branch|ATTRIBUTION
+com/kochava/|Kochava|Kochava|ATTRIBUTION
+com/singular/sdk/|Singular|Singular|ATTRIBUTION
+com/tenjin/|Tenjin|Tenjin|ATTRIBUTION
+com/apptimize/|Apptimize|Apptimize|ANALYTICS
+com/airbridge/|Airbridge|Airbridge|ATTRIBUTION
+io/airbridge/|Airbridge|Airbridge|ATTRIBUTION
+# --- Analytics
+com/mixpanel/|Mixpanel|Mixpanel|ANALYTICS
+com/amplitude/|Amplitude|Amplitude|ANALYTICS
+com/flurry/|Flurry|Flurry|ANALYTICS
+com/segment/analytics/|Segment|Segment|ANALYTICS
+com/heapanalytics/|Heap|Heap|ANALYTICS
+io/heap/|Heap|Heap|ANALYTICS
+com/newrelic/agent/|New Relic|New Relic|ANALYTICS
+com/microsoft/appcenter/analytics/|App Center Analytics|Microsoft|ANALYTICS
+com/microsoft/appcenter/crashes/|App Center Crashes|Microsoft|CRASH
+com/yandex/metrica/|AppMetrica|Yandex|ANALYTICS
+io/appmetrica/|AppMetrica|Yandex|ANALYTICS
+com/comscore/|Comscore|Comscore|ANALYTICS
+com/nielsen/|Nielsen|Nielsen|ANALYTICS
+com/adobe/marketing/mobile/|Adobe Experience|Adobe|ANALYTICS
+com/adobe/mobile/|Adobe Analytics|Adobe|ANALYTICS
+com/localytics/|Localytics|Upland|ANALYTICS
+com/countly/|Countly|Countly|ANALYTICS
+ly/count/android/|Countly|Countly|ANALYTICS
+com/posthog/|PostHog|PostHog|ANALYTICS
+com/statsig/|Statsig|Statsig|ANALYTICS
+com/optimizely/|Optimizely|Optimizely|ANALYTICS
+com/launchdarkly/|LaunchDarkly|LaunchDarkly|ANALYTICS
+com/taplytics/|Taplytics|Taplytics|ANALYTICS
+com/kissmetrics/|Kissmetrics|Kissmetrics|ANALYTICS
+com/quantcast/|Quantcast|Quantcast|ADVERTISING
+com/umeng/|Umeng|Alibaba|ANALYTICS
+com/tencent/stat/|Tencent Stats|Tencent|ANALYTICS
+com/tencent/bugly/|Tencent Bugly|Tencent|CRASH
+com/baidu/mobstat/|Baidu Mobile Stats|Baidu|ANALYTICS
+# --- Session recording
+com/uxcam/|UXCam|UXCam|SESSION_RECORDING
+com/smartlook/|Smartlook|Smartlook|SESSION_RECORDING
+com/fullstory/|FullStory|FullStory|SESSION_RECORDING
+com/instabug/|Instabug|Instabug|CRASH
+com/contentsquare/|Contentsquare|Contentsquare|SESSION_RECORDING
+com/decibel/|Decibel|Contentsquare|SESSION_RECORDING
+com/glassbox/|Glassbox|Glassbox|SESSION_RECORDING
+io/logrocket/|LogRocket|LogRocket|SESSION_RECORDING
+com/logrocket/|LogRocket|LogRocket|SESSION_RECORDING
+com/quantummetric/|Quantum Metric|Quantum Metric|SESSION_RECORDING
+com/microsoft/clarity/|Microsoft Clarity|Microsoft|SESSION_RECORDING
+com/hotjar/|Hotjar|Hotjar|SESSION_RECORDING
+# --- Crash reporting
+io/sentry/|Sentry|Sentry|CRASH
+com/bugsnag/|Bugsnag|Bugsnag|CRASH
+com/embrace/|Embrace|Embrace|CRASH
+io/embrace/|Embrace|Embrace|CRASH
+org/acra/|ACRA|ACRA|CRASH
+com/datadog/android/|Datadog|Datadog|ANALYTICS
+com/dynatrace/|Dynatrace|Dynatrace|ANALYTICS
+com/appdynamics/|AppDynamics|Cisco|ANALYTICS
+# --- Engagement / push (profile building)
+com/onesignal/|OneSignal|OneSignal|ANALYTICS
+com/braze/|Braze|Braze|ANALYTICS
+com/appboy/|Braze (Appboy)|Braze|ANALYTICS
+com/clevertap/|CleverTap|CleverTap|ANALYTICS
+com/leanplum/|Leanplum|CleverTap|ANALYTICS
+com/batch/android/|Batch|Batch|ANALYTICS
+com/urbanairship/|Airship|Airship|ANALYTICS
+com/iterable/|Iterable|Iterable|ANALYTICS
+com/moengage/|MoEngage|MoEngage|ANALYTICS
+com/webengage/|WebEngage|WebEngage|ANALYTICS
+com/customerio/|Customer.io|Customer.io|ANALYTICS
+io/customer/|Customer.io|Customer.io|ANALYTICS
+com/pushwoosh/|Pushwoosh|Pushwoosh|ANALYTICS
+com/salesforce/marketingcloud/|Salesforce Marketing Cloud|Salesforce|ANALYTICS
+com/exponea/|Bloomreach|Bloomreach|ANALYTICS
+com/emarsys/|Emarsys|SAP|ANALYTICS
+com/useinsider/|Insider|Insider|ANALYTICS
+# --- Ad networks
+com/applovin/|AppLovin|AppLovin|ADVERTISING
+com/ironsource/|ironSource|ironSource|ADVERTISING
+com/unity3d/ads/|Unity Ads|Unity|ADVERTISING
+com/unity3d/services/|Unity Ads|Unity|ADVERTISING
+com/vungle/|Vungle (Liftoff)|Liftoff|ADVERTISING
+com/liftoff/|Liftoff|Liftoff|ADVERTISING
+com/chartboost/|Chartboost|Chartboost|ADVERTISING
+com/inmobi/|InMobi|InMobi|ADVERTISING
+com/mopub/|MoPub|AppLovin|ADVERTISING
+com/startapp/|Start.io|Start.io|ADVERTISING
+com/adcolony/|AdColony|Digital Turbine|ADVERTISING
+com/fyber/|Fyber|Digital Turbine|ADVERTISING
+com/digitalturbine/|Digital Turbine|Digital Turbine|ADVERTISING
+com/tapjoy/|Tapjoy|Unity|ADVERTISING
+com/mbridge/|Mintegral|Mintegral|ADVERTISING
+com/mintegral/|Mintegral|Mintegral|ADVERTISING
+com/bytedance/sdk/openadsdk/|Pangle|Pangle|ADVERTISING
+com/bytedance/applog/|ByteDance AppLog|TikTok|ANALYTICS
+com/tiktok/|TikTok SDK|TikTok|SOCIAL
+com/pangle/|Pangle|Pangle|ADVERTISING
+com/amazon/device/ads/|Amazon Ads|Amazon|ADVERTISING
+com/amazon/aps/|Amazon Publisher Services|Amazon|ADVERTISING
+com/criteo/|Criteo|Criteo|ADVERTISING
+com/smaato/|Smaato|Verve|ADVERTISING
+net/pubnative/|Verve (PubNative)|Verve|ADVERTISING
+com/verve/|Verve|Verve|ADVERTISING
+com/yahoo/ads/|Yahoo Ads|Yahoo|ADVERTISING
+com/verizon/ads/|Verizon Media Ads|Yahoo|ADVERTISING
+com/taboola/|Taboola|Taboola|ADVERTISING
+com/outbrain/|Outbrain|Outbrain|ADVERTISING
+com/moloco/|Moloco|Moloco|ADVERTISING
+com/bigossp/|Bigo Ads|Bigo|ADVERTISING
+sg/bigo/ads/|Bigo Ads|Bigo|ADVERTISING
+com/my/target/|myTarget|VK|ADVERTISING
+com/yandex/mobile/ads/|Yandex Ads|Yandex|ADVERTISING
+com/huawei/hms/ads/|Huawei Ads|Huawei|ADVERTISING
+com/huawei/hms/analytics/|Huawei Analytics|Huawei|ANALYTICS
+com/ogury/|Ogury|Ogury|ADVERTISING
+io/presage/|Ogury|Ogury|ADVERTISING
+com/pubmatic/|PubMatic|PubMatic|ADVERTISING
+com/openx/|OpenX|OpenX|ADVERTISING
+com/mobilefuse/|MobileFuse|MobileFuse|ADVERTISING
+com/hyprmx/|HyprMX|HyprMX|ADVERTISING
+com/inneractive/|DT Exchange|Digital Turbine|ADVERTISING
+com/kidoz/|Kidoz|Kidoz|ADVERTISING
+com/supersonicads/|ironSource|ironSource|ADVERTISING
+com/adsbynimbus/|Nimbus Ads|Nimbus|ADVERTISING
+com/prebid/|Prebid|Prebid|ADVERTISING
+org/prebid/|Prebid|Prebid|ADVERTISING
+com/integralads/|Integral Ad Science|IAS|ADVERTISING
+com/moat/|Moat|Oracle|ADVERTISING
+com/doubleverify/|DoubleVerify|DoubleVerify|ADVERTISING
+com/iab/omid/|Open Measurement|IAB|ADVERTISING
+# --- Location data
+com/foursquare/|Foursquare|Foursquare|DATA_BROKER
+io/radar/|Radar|Radar|DATA_BROKER
+com/cuebiq/|Cuebiq|Cuebiq|DATA_BROKER
+com/huq/|Huq|Huq|DATA_BROKER
+com/tutelatechnologies/|Tutela|Tutela|DATA_BROKER
+com/opensignal/|Opensignal|Opensignal|DATA_BROKER
+io/xmode/|X-Mode|Outlogic|DATA_BROKER
+com/placed/|Placed|Foursquare|DATA_BROKER
+com/gimbal/|Gimbal|Gimbal|DATA_BROKER
+com/kumulos/|Kumulos|Kumulos|ANALYTICS
+com/inmarket/|InMarket|InMarket|DATA_BROKER
+com/sense360/|Sense360|Sense360|DATA_BROKER
+com/safegraph/|SafeGraph|SafeGraph|DATA_BROKER
+com/unacast/|Unacast|Unacast|DATA_BROKER
+com/predicio/|Predicio|Predicio|DATA_BROKER
+com/teemo/|Teemo|Teemo|DATA_BROKER
+# --- Social sign-in / sharing
+com/twitter/sdk/|Twitter Kit|X|SOCIAL
+com/linkedin/platform/|LinkedIn SDK|LinkedIn|SOCIAL
+com/snapchat/kit/|Snap Kit|Snap|SOCIAL
+com/snap/corekit/|Snap Kit|Snap|SOCIAL
+com/vk/sdk/|VK SDK|VK|SOCIAL
+com/pinterest/|Pinterest SDK|Pinterest|SOCIAL
+# --- Consent & identity graphs
+com/liveramp/|LiveRamp|LiveRamp|DATA_BROKER
+com/tapad/|Tapad|Tapad|DATA_BROKER
+com/lotame/|Lotame|Lotame|DATA_BROKER
+com/permutive/|Permutive|Permutive|DATA_BROKER
+com/onetrust/|OneTrust (consent pop-up)|OneTrust|SERVICE

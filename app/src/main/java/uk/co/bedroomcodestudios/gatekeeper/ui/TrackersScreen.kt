@@ -1,5 +1,7 @@
 package uk.co.bedroomcodestudios.gatekeeper.ui
 
+import uk.co.bedroomcodestudios.gatekeeper.xray.DataTypes
+
 import android.app.Activity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -97,7 +99,7 @@ fun TrackersScreen() {
             }
         }
 
-        item { SegmentedTabs(listOf("Live", "Companies", "Apps", "Activity"), view) { view = it } }
+        item { SegmentedTabs(listOf("Live", "Companies", "Apps", "Activity", "X-ray"), view) { view = it } }
 
         when (view) {
             1 -> item {
@@ -112,6 +114,7 @@ fun TrackersScreen() {
             }
             2 -> item { Column { AppScores(appSummaries, sleeping, onTap = { appSheet = it }, onPickSleep = { pickSleep = true }) } }
             3 -> item { Column { ActivityView(statsVersion) } }
+            4 -> item { Column { XrayView() } }
             else -> {}
         }
         if (view == 0) {
@@ -283,12 +286,24 @@ private fun TrackerSheet(e: DnsEvent, log: List<DnsEvent>, onClose: () -> Unit) 
                 Text("WHY ${if (e.blocked) "BLOCKED" else "ALLOWED"}", color = GK.Muted, fontSize = 11.sp, letterSpacing = 1.sp, fontWeight = FontWeight.SemiBold)
                 Text(why, color = GK.Text, fontSize = 13.sp)
 
-                Spacer(Modifier.height(14.dp))
-                Text("APPS THAT CONTACTED $base".uppercase(), color = GK.Muted, fontSize = 11.sp, letterSpacing = 1.sp, fontWeight = FontWeight.SemiBold)
-                askedBy.take(6).forEach { (app, count) ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-                        Text(app, color = GK.Text, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                        Text("$count×", color = GK.Gold, fontSize = 13.sp)
+                if (details != null && details.category.tracker) {
+                    SheetLabel("What it typically collects")
+                    DataTypeChips(DataTypes.forCompany(details.company, details.category))
+                    Text(
+                        "These are the kinds of data ${details.company}'s tools usually gather. Because this was ${if (e.blocked) "blocked, none of it was sent." else "allowed, it may have been sent."}",
+                        color = GK.Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
+                if (details?.category?.tracker == true || e.blocked) {
+                    TrackerTimeline(details?.company, base)
+                } else {
+                    Spacer(Modifier.height(14.dp))
+                    Text("APPS THAT CONTACTED $base".uppercase(), color = GK.Muted, fontSize = 11.sp, letterSpacing = 1.sp, fontWeight = FontWeight.SemiBold)
+                    askedBy.take(6).forEach { (app, count) ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                            Text(app, color = GK.Text, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                            Text("$count×", color = GK.Gold, fontSize = 13.sp)
+                        }
                     }
                 }
 
