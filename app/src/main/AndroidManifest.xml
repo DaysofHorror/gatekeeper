@@ -91,6 +91,10 @@
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
         <service
+            android:name=".vpn.ThreatUpdateJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+        <service
             android:name=".spy.SpyWatchJob"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />

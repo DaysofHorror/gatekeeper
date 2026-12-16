@@ -60,6 +60,7 @@ class ShieldVpnService : VpnService() {
     private fun startShield() {
         if (running) return
         Blocklist.load(this)
+        ThreatLists.ensureLoaded(applicationContext)
         val builder = Builder()
             .setSession("Gatekeeper tracker firewall")
             .addAddress(VPN_ADDRESS, 32)
@@ -139,6 +140,16 @@ class ShieldVpnService : VpnService() {
             write(output, DnsPacket.wrapReply(q, DnsPacket.blockedReply(q)))
             Store.recordDns(q.domain, app, blocked = true, countAsTracker = false, note = "Asleep")
             Stats.record(app, pkg, blocked = true, company = null)
+            return
+        }
+
+        // Known phishing, scam and malware sites are stopped first, in every app.
+        val threat = ThreatLists.match(q.domain)
+        if (threat != null) {
+            write(output, DnsPacket.wrapReply(q, DnsPacket.blockedReply(q)))
+            Store.recordDns(q.domain, app, blocked = true, countAsTracker = false, note = "Dangerous site")
+            Stats.record(app, pkg, blocked = true, company = null)
+            ThreatLists.onBlocked(applicationContext, q.domain, app, threat)
             return
         }
 

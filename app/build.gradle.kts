@@ -12,8 +12,8 @@ android {
         applicationId = "uk.co.bedroomcodestudios.gatekeeper"
         minSdk = 29
         targetSdk = 34
-        versionCode = 8
-        versionName = "1.6"
+        versionCode = 9
+        versionName = "1.7"
         // GitHub Actions sets GITHUB_RUN_NUMBER, so the app shows the same build number as Releases.
         val buildNumber = System.getenv("GITHUB_RUN_NUMBER") ?: "local"
         buildConfigField("String", "BUILD_NUMBER", "\"$buildNumber\"")

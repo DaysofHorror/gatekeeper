@@ -21,5 +21,7 @@ class GatekeeperApp : Application() {
         Stats.onWeeklyReportDue = { ctx -> Alerts.showWeeklyReport(ctx) }
         DeviceWatch.ensureScheduled(this)
         SpyWatch.ensureScheduled(this)
+        uk.co.bedroomcodestudios.gatekeeper.vpn.ThreatLists.ensureLoaded(this)
+        uk.co.bedroomcodestudios.gatekeeper.vpn.ThreatLists.ensureScheduled(this)
     }
 }

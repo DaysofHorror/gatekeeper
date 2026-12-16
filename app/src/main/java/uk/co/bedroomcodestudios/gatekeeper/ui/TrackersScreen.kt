@@ -1,6 +1,7 @@
 package uk.co.bedroomcodestudios.gatekeeper.ui
 
 import uk.co.bedroomcodestudios.gatekeeper.xray.DataTypes
+import uk.co.bedroomcodestudios.gatekeeper.vpn.ThreatLists
 
 import android.app.Activity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -99,6 +100,8 @@ fun TrackersScreen() {
             }
         }
 
+        item { ThreatPanel(running) }
+
         item { SegmentedTabs(listOf("Live", "Companies", "Apps", "Activity", "X-ray"), view) { view = it } }
 
         when (view) {
@@ -186,6 +189,7 @@ fun TrackersScreen() {
                 }
                 Spacer(Modifier.width(8.dp))
                 if (e.note == "Asleep") Pill("Asleep", GK.Muted, GK.Panel)
+                else if (e.note == "Dangerous site") Pill("Dangerous", GK.Danger, GK.DangerDeep)
                 else if (e.blocked) Pill("Blocked", GK.Danger, GK.DangerDeep) else Pill("Allowed", GK.Safe, GK.SafeDeep)
             }
             }
@@ -236,7 +240,13 @@ private fun TrackerSheet(e: DnsEvent, log: List<DnsEvent>, onClose: () -> Unit) 
     val reported = remember(e.domain) { Blocklist.isReportedScam(e.domain) }
     val details = remember(e.domain, reported) { TrackerInfo.lookup(e.domain, reported) }
     val base = remember(e.domain) { TrackerInfo.baseDomain(e.domain) }
-    val why = remember(e.domain) { if (e.note == "Asleep") "Blocked because you put ${e.app} to sleep" else Blocklist.reason(e.domain) }
+    val why = remember(e.domain) {
+        when (e.note) {
+            "Asleep" -> "Blocked because you put ${e.app} to sleep"
+            "Dangerous site" -> ThreatLists.match(e.domain)?.let { "On the ${it.name.lowercase()} list: ${it.detail}" } ?: "Blocked as a dangerous site"
+            else -> Blocklist.reason(e.domain)
+        }
+    }
     val sameBase = log.filter { TrackerInfo.baseDomain(it.domain) == base }
     val askedBy = sameBase.groupingBy { it.app }.eachCount().entries.sortedByDescending { it.value }
     val catColor = when {
