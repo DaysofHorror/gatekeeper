@@ -70,7 +70,7 @@ fun SegmentedTabs(options: List<String>, selected: Int, onSelect: (Int) -> Unit)
                     .padding(vertical = 9.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(label, color = fg, fontSize = if (options.size >= 5) 11.sp else 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text(label, color = fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
             }
         }
     }
@@ -202,13 +202,10 @@ fun CompanySheet(company: String, onClose: () -> Unit) {
                     described?.second ?: "A server Gatekeeper blocked. It isn't in the built-in guide yet.",
                     color = GK.Text, fontSize = 14.sp,
                 )
-                SheetLabel("What it typically collects")
-                DataTypeChips(uk.co.bedroomcodestudios.gatekeeper.xray.DataTypes.forCompany(company, described?.first))
                 Spacer(Modifier.height(14.dp))
                 Text("APPS THAT CONTACTED IT", color = GK.Muted, fontSize = 11.sp, letterSpacing = 1.sp, fontWeight = FontWeight.SemiBold)
                 val top = apps.maxOfOrNull { it.second }?.coerceAtLeast(1) ?: 1
                 apps.take(8).forEach { (app, n) -> BarRow(app, n, top, GK.Gold) }
-                TrackerTimeline(company, company)
             }
         },
         confirmButton = { TextButton(onClick = onClose) { Text("Close", color = GK.Gold) } },
@@ -313,7 +310,6 @@ fun AppSheet(a: AppSummary, onClose: () -> Unit) {
                     val top = sorted.first().value.coerceAtLeast(1)
                     sorted.take(10).forEachIndexed { i, (c, n) -> BarRow(c, n, top, BubblePalette[i % BubblePalette.size]) }
                 }
-                AppProfile(a.app, a.pkg, a.companies)
                 if (canSleep) {
                     Spacer(Modifier.height(10.dp))
                     ToggleRow(
@@ -527,4 +523,79 @@ private fun InsightTile(label: String, value: String, modifier: Modifier = Modif
 @Composable
 fun EmptyNote(text: String) {
     Text(text, color = GK.Muted, fontSize = 13.sp, modifier = Modifier.padding(12.dp))
+}
+
+// ---------------------------------------------------------------- Never-filter (bypass) list
+
+private val pinnedBypass = listOf(
+    Store.ANDROID_AUTO to "Android Auto",
+    "com.google.android.gms" to "Google Play services",
+    "com.google.android.apps.maps" to "Google Maps",
+    "com.waze" to "Waze",
+    "com.spotify.music" to "Spotify",
+)
+
+@Composable
+fun BypassPicker(onClose: () -> Unit) {
+    val context = LocalContext.current
+    val bypass by Store.bypassApps.collectAsState()
+    val startSet = remember { Store.bypassApps.value }
+    var apps by remember { mutableStateOf<List<InstalledApp>?>(null) }
+    LaunchedEffect(Unit) {
+        apps = withContext(Dispatchers.IO) {
+            val pm = context.packageManager
+            fun installed(pkg: String) = try { pm.getApplicationInfo(pkg, 0); true } catch (e: Exception) { false }
+            val pinned = pinnedBypass.filter { installed(it.first) }.map { InstalledApp(it.second, it.first) }
+            val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            val launchable = pm.queryIntentActivities(intent, PackageManager.MATCH_ALL)
+                .map { InstalledApp(it.loadLabel(pm).toString(), it.activityInfo.packageName) }
+                .filter { it.pkg != context.packageName && pinned.none { p -> p.pkg == it.pkg } }
+                .distinctBy { it.pkg }
+                .sortedBy { it.label.lowercase() }
+            pinned + launchable
+        }
+    }
+    val close = {
+        if (Store.bypassApps.value != startSet) Guards.restartFirewall(context)
+        onClose()
+    }
+    AlertDialog(
+        onDismissRequest = close,
+        containerColor = GK.Panel,
+        title = { Text("Never filter these apps", color = GK.Text) },
+        text = {
+            val list = apps
+            if (list == null) {
+                Text("Loading apps…", color = GK.Muted)
+            } else {
+                LazyColumn(Modifier.heightIn(max = 460.dp)) {
+                    item {
+                        Text(
+                            "These apps skip the firewall completely, so nothing they do is blocked or logged. Use it for anything that won't connect while the firewall is on, like car, watch or banking apps.",
+                            color = GK.Muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp),
+                        )
+                    }
+                    items(list) { app ->
+                        val recommended = app.pkg == Store.ANDROID_AUTO
+                        Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(app.label, color = GK.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (recommended) Text("Recommended: keeps the car connection working", color = GK.Safe, fontSize = 11.sp)
+                                else if (pinnedBypass.any { it.first == app.pkg }) Text("Often used in the car", color = GK.Muted, fontSize = 11.sp)
+                            }
+                            Switch(
+                                checked = app.pkg in bypass,
+                                onCheckedChange = { Store.setBypass(app.pkg, it) },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = GK.Night, checkedTrackColor = GK.Gold,
+                                    uncheckedThumbColor = GK.Muted, uncheckedTrackColor = GK.Panel, uncheckedBorderColor = GK.Line,
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = close) { Text("Done", color = GK.Gold) } },
+    )
 }

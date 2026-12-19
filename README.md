@@ -1,6 +1,6 @@
 # Gatekeeper: Scam & Tracker Shield
 
-**Bedroom Code Studios** · Android 10+ · v1.7
+**Bedroom Code Studios** · Android 10+ · v1.5
 
 Gatekeeper stands between your phone and the people trying to scam or track you.
 
@@ -22,14 +22,7 @@ Gatekeeper stands between your phone and the people trying to scam or track you.
 | **Wi-Fi house map** *(v1.4)* | 3D cut-away of a 2-bed terrace. Stand in a room, tap it and measure; rooms shade from green to red, with tips for weak spots. |
 | **Live signal + radar** *(v1.4)* | Scrolling signal graph with peaks and troughs, and a Geiger-style radar that spins and ticks faster as the signal gets stronger. |
 | **Devices on my Wi-Fi** *(v1.4)* | Finds TVs, Chromecasts, printers, speakers and more on the home network, and flags new devices since the last scan. |
-| **Router check-up** *(v1.5)* | Router and internet response times, a free speed test (Cloudflare), every result kept with charts and CSV export (Downloads/Gatekeeper), and a chart of neighbours' Wi-Fi channels with the clearest one to switch to. |
-| **New device alerts** *(v1.5)* | Optional background scans of the home Wi-Fi (every 30 min to 6 h) that notify you when an unknown device joins. |
-| **Build number** *(v1.5)* | The Home screen shows the version and the GitHub Actions build number, matching Releases. |
-| **Spy check** *(v1.6)* | Privacy tab. Scans for known stalkerware (Echap's list, CC-BY 4.0, matched by package and signing certificate), hidden apps with spy powers, snooping certificates, phone security (screen lock, debugging, patch age), every app that can read your screen/notifications/typing, and changes since the last check. Optional 6-hourly background check. |
-| **Tracker tag finder** *(v1.6)* | Finds AirTags, Tiles, SmartTags and Google network tags, with a radar, and warns if one seems to travel with you. Optional 15-minute checks while away from home Wi-Fi. |
-| **Tracker X-ray** *(v1.6)* | Trackers → X-ray. Finds tracking SDKs built into each app (on-device scan of app code), "night owls" that contact trackers with the screen off, what each tracker typically collects, a 7-day timeline per tracker, and a per-app tracking profile. |
-| **Scam & malware protection** *(v1.7)* | Trackers tab. The firewall also blocks known phishing, scam and malware sites in every app, using free lists (HaGeZi Threat Intelligence + Fake, Phishing URL Blocklist, Phishing Army, URLhaus) refreshed twice a day. |
-| **Forgotten apps** *(v1.7)* | Privacy tab. Apps not opened for 3+ months (with space used) and outdated apps (built for Android 10 or older, or not updated for 2 years), with uninstall and keep options. |
+| **Car-friendly firewall** *(v1.5)* | Android Auto is never filtered, you can add any other app to a "never filter" list, and the firewall pauses itself while the phone is connected to Android Auto. |
 | **Dashboard** | Animated protection status, today's blocked calls, trackers and scam warnings, and the "nosiest" apps. |
 
 ## Building the APK

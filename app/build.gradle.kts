@@ -12,11 +12,8 @@ android {
         applicationId = "uk.co.bedroomcodestudios.gatekeeper"
         minSdk = 29
         targetSdk = 34
-        versionCode = 9
-        versionName = "1.7"
-        // GitHub Actions sets GITHUB_RUN_NUMBER, so the app shows the same build number as Releases.
-        val buildNumber = System.getenv("GITHUB_RUN_NUMBER") ?: "local"
-        buildConfigField("String", "BUILD_NUMBER", "\"$buildNumber\"")
+        versionCode = 6
+        versionName = "1.5"
     }
 
     // A fixed signing key so each new build installs over the last one.
@@ -48,7 +45,6 @@ android {
     }
     buildFeatures {
         compose = true
-        buildConfig = true
     }
     lint {
         checkReleaseBuilds = false
@@ -66,4 +62,6 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
+    // Tells Gatekeeper when the phone is connected to Android Auto
+    implementation("androidx.car.app:app:1.4.0")
 }

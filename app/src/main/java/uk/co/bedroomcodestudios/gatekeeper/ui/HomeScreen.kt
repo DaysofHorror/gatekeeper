@@ -37,7 +37,9 @@ fun HomeScreen(resumeTick: Int, showReport: MutableState<Boolean>, goTo: (Int) -
     var refresh by remember { mutableIntStateOf(0) }
     val callGuardOn = remember(resumeTick, refresh) { Guards.callGuardOn(context) }
     val watchOn = remember(resumeTick, refresh) { Guards.watchOn(context) }
-    val firewallOn by Store.vpnRunning.collectAsState()
+    val firewallRunning by Store.vpnRunning.collectAsState()
+    val firewallPaused by Store.vpnPaused.collectAsState()
+    val firewallOn = firewallRunning || firewallPaused
     val callLog by Store.callLog.collectAsState()
     val trackersToday by Store.trackersToday.collectAsState()
     val trackersAllTime by Store.trackersAllTime.collectAsState()
@@ -70,7 +72,7 @@ fun HomeScreen(resumeTick: Int, showReport: MutableState<Boolean>, goTo: (Int) -
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp)
     ) {
-        ScreenTitle("Gatekeeper", "Scam & Tracker Shield · v${uk.co.bedroomcodestudios.gatekeeper.BuildConfig.VERSION_NAME} (build ${uk.co.bedroomcodestudios.gatekeeper.BuildConfig.BUILD_NUMBER})")
+        ScreenTitle("Gatekeeper", "Scam & Tracker Shield")
 
         // Status hero
         Column(
@@ -155,7 +157,8 @@ fun HomeScreen(resumeTick: Int, showReport: MutableState<Boolean>, goTo: (Int) -
             GuardCard(
                 icon = Icons.Outlined.VisibilityOff,
                 title = "Tracker firewall",
-                detail = if (firewallOn) "Blocking tracking and ad servers in every app"
+                detail = if (firewallPaused) "Paused while you're connected to Android Auto"
+                else if (firewallOn) "Blocking tracking and ad servers in every app"
                 else "Stop apps quietly reporting what you do to advertisers",
                 on = firewallOn,
                 action = if (firewallOn) "Turn off" else "Turn on",

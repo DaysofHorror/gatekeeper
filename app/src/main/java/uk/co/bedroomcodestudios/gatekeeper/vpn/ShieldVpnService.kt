@@ -1,9 +1,16 @@
 package uk.co.bedroomcodestudios.gatekeeper.vpn
 
-import uk.co.bedroomcodestudios.gatekeeper.xray.TrackerHit
-import uk.co.bedroomcodestudios.gatekeeper.xray.TrackerLog
-
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import androidx.car.app.connection.CarConnection
+import androidx.lifecycle.Observer
+import uk.co.bedroomcodestudios.gatekeeper.R
+import uk.co.bedroomcodestudios.gatekeeper.ui.MainActivity
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.VpnService
@@ -32,6 +39,9 @@ class ShieldVpnService : VpnService() {
     companion object {
         const val ACTION_START = "uk.co.bedroomcodestudios.gatekeeper.START"
         const val ACTION_STOP = "uk.co.bedroomcodestudios.gatekeeper.STOP"
+        const val ACTION_RESTART = "uk.co.bedroomcodestudios.gatekeeper.RESTART"
+        private const val STATUS_CHANNEL = "firewall_status"
+        private const val STATUS_ID = 9100
         private const val VPN_ADDRESS = "10.111.222.1"
         private const val DNS_ADDRESS = "10.111.222.2"
         private val UPSTREAMS = listOf(
@@ -47,41 +57,99 @@ class ShieldVpnService : VpnService() {
     private data class AppId(val label: String, val packages: List<String>)
     private val appIds = ConcurrentHashMap<Int, AppId>()
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
-            stopShield()
-            stopSelf()
-            return START_NOT_STICKY
+    /** The user wants the firewall on (it may still be paused for the car). */
+    @Volatile private var wanted = false
+    @Volatile private var carConnected = false
+    private var carConnection: CarConnection? = null
+    private val carObserver = Observer<Int> { type ->
+        val connected = type == CarConnection.CONNECTION_TYPE_PROJECTION || type == CarConnection.CONNECTION_TYPE_NATIVE
+        if (connected == carConnected) return@Observer
+        carConnected = connected
+        if (!wanted) return@Observer
+        if (connected && Store.autoPauseInCar.value) {
+            pauseForCar()
+        } else if (!connected && Store.vpnPaused.value) {
+            Store.vpnPaused.value = false
+            startShield()
         }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        try {
+            carConnection = CarConnection(this).also { it.type.observeForever(carObserver) }
+        } catch (e: Exception) {
+            carConnection = null
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_STOP -> {
+                wanted = false
+                Store.vpnPaused.value = false
+                stopShield()
+                stopForegroundCompat()
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_RESTART -> {
+                // Bypass list changed: rebuild the VPN so the new list takes effect.
+                if (running) {
+                    stopShield()
+                    startShield()
+                }
+                return START_STICKY
+            }
+        }
+        wanted = true
         startShield()
         return START_STICKY
     }
 
     private fun startShield() {
         if (running) return
+        if (carConnected && Store.autoPauseInCar.value) {
+            pauseForCar()
+            return
+        }
         Blocklist.load(this)
-        ThreatLists.ensureLoaded(applicationContext)
         val builder = Builder()
             .setSession("Gatekeeper tracker firewall")
             .addAddress(VPN_ADDRESS, 32)
             .addDnsServer(DNS_ADDRESS)
             .addRoute(DNS_ADDRESS, 32)
             .setBlocking(true)
-        try {
-            builder.addDisallowedApplication(packageName)
-        } catch (e: PackageManager.NameNotFoundException) {
+        // Gatekeeper itself, plus every app on the "never filter" list, skips the VPN entirely.
+        (Store.bypassApps.value + packageName).forEach { pkg ->
+            try {
+                builder.addDisallowedApplication(pkg)
+            } catch (e: PackageManager.NameNotFoundException) {
+                // not installed — ignore
+            }
         }
         val established = try { builder.establish() } catch (e: Exception) { null }
         if (established == null) {
             Store.vpnRunning.value = false
+            wanted = false
+            stopForegroundCompat()
             stopSelf()
             return
         }
         tun = established
         running = true
         Store.vpnRunning.value = true
+        Store.vpnPaused.value = false
+        showStatus(paused = false)
         pool = Executors.newFixedThreadPool(6)
         reader = Thread({ readLoop(established) }, "gatekeeper-dns").also { it.start() }
+    }
+
+    /** Takes the VPN down but keeps the service alive, watching for the car to disconnect. */
+    private fun pauseForCar() {
+        stopShield()
+        Store.vpnPaused.value = true
+        showStatus(paused = true)
     }
 
     private fun stopShield() {
@@ -95,15 +163,55 @@ class ShieldVpnService : VpnService() {
         pool = null
         Store.flushTrackers()
         Stats.flush()
-        TrackerLog.flush()
+    }
+
+    // ---------- Status notification (keeps the service alive while paused) ----------
+
+    private fun showStatus(paused: Boolean) {
+        val nm = getSystemService(NotificationManager::class.java) ?: return
+        nm.createNotificationChannel(
+            NotificationChannel(STATUS_CHANNEL, "Firewall status", NotificationManager.IMPORTANCE_MIN).apply {
+                description = "Shows when the tracker firewall is on or paused for the car"
+                setShowBadge(false)
+            }
+        )
+        val open = PendingIntent.getActivity(
+            this, 9100, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val notification = Notification.Builder(this, STATUS_CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat_shield)
+            .setContentTitle(if (paused) "Firewall paused for Android Auto" else "Tracker firewall on")
+            .setContentText(if (paused) "It switches back on when you disconnect from the car." else "Blocking trackers in your apps.")
+            .setOngoing(true)
+            .setContentIntent(open)
+            .build()
+        try {
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(STATUS_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            } else {
+                startForeground(STATUS_ID, notification)
+            }
+        } catch (e: Exception) {
+            // If Android refuses the foreground service, the firewall still runs; only the pause may not survive.
+        }
+    }
+
+    private fun stopForegroundCompat() {
+        try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (e: Exception) {}
     }
 
     override fun onRevoke() {
+        wanted = false
+        Store.vpnPaused.value = false
         stopShield()
+        stopForegroundCompat()
         super.onRevoke()
     }
 
     override fun onDestroy() {
+        try { carConnection?.type?.removeObserver(carObserver) } catch (e: Exception) {}
+        Store.vpnPaused.value = false
         stopShield()
         super.onDestroy()
     }
@@ -143,36 +251,17 @@ class ShieldVpnService : VpnService() {
             return
         }
 
-        // Known phishing, scam and malware sites are stopped first, in every app.
-        val threat = ThreatLists.match(q.domain)
-        if (threat != null) {
-            write(output, DnsPacket.wrapReply(q, DnsPacket.blockedReply(q)))
-            Store.recordDns(q.domain, app, blocked = true, countAsTracker = false, note = "Dangerous site")
-            Stats.record(app, pkg, blocked = true, company = null)
-            ThreatLists.onBlocked(applicationContext, q.domain, app, threat)
-            return
-        }
-
         val info = TrackerInfo.lookup(q.domain, reportedScam = false)
         if (Blocklist.isBlocked(q.domain)) {
             write(output, DnsPacket.wrapReply(q, DnsPacket.blockedReply(q)))
             Store.recordDns(q.domain, app, blocked = true)
-            val company = info?.company ?: TrackerInfo.baseDomain(q.domain)
-            Stats.record(app, pkg, blocked = true, company = company)
-            logHit(q.domain, company, app, pkg, blocked = true)
+            Stats.record(app, pkg, blocked = true, company = info?.company ?: TrackerInfo.baseDomain(q.domain))
             return
         }
         val reply = forward(q.payload, q.domain) ?: return
         write(output, DnsPacket.wrapReply(q, reply))
         Store.recordDns(q.domain, app, blocked = false)
-        val trackerCompany = info?.takeIf { it.category.tracker }?.company
-        Stats.record(app, pkg, blocked = false, company = trackerCompany)
-        if (trackerCompany != null) logHit(q.domain, trackerCompany, app, pkg, blocked = false)
-    }
-
-    private fun logHit(domain: String, company: String, app: String, pkg: String?, blocked: Boolean) {
-        val screenOn = try { getSystemService(android.os.PowerManager::class.java)?.isInteractive ?: true } catch (e: Exception) { true }
-        TrackerLog.record(TrackerHit(System.currentTimeMillis(), TrackerInfo.baseDomain(domain), company, app, pkg ?: "", !screenOn, blocked))
+        Stats.record(app, pkg, blocked = false, company = info?.takeIf { it.category.tracker }?.company)
     }
 
     /** Home-network names (device names, router) must be answered by the router, not the internet. */
