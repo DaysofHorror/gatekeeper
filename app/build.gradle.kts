@@ -12,8 +12,11 @@ android {
         applicationId = "uk.co.bedroomcodestudios.gatekeeper"
         minSdk = 29
         targetSdk = 34
-        versionCode = 6
-        versionName = "1.5"
+        versionCode = 10
+        versionName = "1.8"
+        // GitHub Actions sets GITHUB_RUN_NUMBER, so the app shows the same build number as Releases.
+        val buildNumber = System.getenv("GITHUB_RUN_NUMBER") ?: "local"
+        buildConfigField("String", "BUILD_NUMBER", "\"$buildNumber\"")
     }
 
     // A fixed signing key so each new build installs over the last one.
@@ -45,6 +48,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     lint {
         checkReleaseBuilds = false

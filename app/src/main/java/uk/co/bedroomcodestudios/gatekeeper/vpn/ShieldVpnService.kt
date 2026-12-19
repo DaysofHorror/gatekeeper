@@ -1,5 +1,8 @@
 package uk.co.bedroomcodestudios.gatekeeper.vpn
 
+import uk.co.bedroomcodestudios.gatekeeper.xray.TrackerHit
+import uk.co.bedroomcodestudios.gatekeeper.xray.TrackerLog
+
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -42,6 +45,11 @@ class ShieldVpnService : VpnService() {
         const val ACTION_RESTART = "uk.co.bedroomcodestudios.gatekeeper.RESTART"
         private const val STATUS_CHANNEL = "firewall_status"
         private const val STATUS_ID = 9100
+
+        /** The running firewall, so the car Bluetooth receiver can tell it the car is connected. */
+        @Volatile var instance: ShieldVpnService? = null
+        /** True while the phone is connected to the car's Bluetooth (set even if the firewall is off). */
+        @Volatile var carBluetooth = false
         private const val VPN_ADDRESS = "10.111.222.1"
         private const val DNS_ADDRESS = "10.111.222.2"
         private val UPSTREAMS = listOf(
@@ -61,11 +69,21 @@ class ShieldVpnService : VpnService() {
     @Volatile private var wanted = false
     @Volatile private var carConnected = false
     private var carConnection: CarConnection? = null
+    @Volatile private var projecting = false
     private val carObserver = Observer<Int> { type ->
-        val connected = type == CarConnection.CONNECTION_TYPE_PROJECTION || type == CarConnection.CONNECTION_TYPE_NATIVE
-        if (connected == carConnected) return@Observer
+        projecting = type == CarConnection.CONNECTION_TYPE_PROJECTION || type == CarConnection.CONNECTION_TYPE_NATIVE
+        carChanged()
+    }
+
+    /**
+     * The car counts as connected when Android Auto is running OR the phone is on the car's
+     * Bluetooth. Bluetooth connects first, so pausing then gives wireless Android Auto a clear run.
+     */
+    fun carChanged() {
+        val connected = projecting || carBluetooth
+        if (connected == carConnected) return
         carConnected = connected
-        if (!wanted) return@Observer
+        if (!wanted) return
         if (connected && Store.autoPauseInCar.value) {
             pauseForCar()
         } else if (!connected && Store.vpnPaused.value) {
@@ -76,6 +94,7 @@ class ShieldVpnService : VpnService() {
 
     override fun onCreate() {
         super.onCreate()
+        instance = this
         try {
             carConnection = CarConnection(this).also { it.type.observeForever(carObserver) }
         } catch (e: Exception) {
@@ -109,11 +128,13 @@ class ShieldVpnService : VpnService() {
 
     private fun startShield() {
         if (running) return
-        if (carConnected && Store.autoPauseInCar.value) {
+        if ((projecting || carBluetooth) && Store.autoPauseInCar.value) {
+            carConnected = true
             pauseForCar()
             return
         }
         Blocklist.load(this)
+        ThreatLists.ensureLoaded(applicationContext)
         val builder = Builder()
             .setSession("Gatekeeper tracker firewall")
             .addAddress(VPN_ADDRESS, 32)
@@ -163,6 +184,7 @@ class ShieldVpnService : VpnService() {
         pool = null
         Store.flushTrackers()
         Stats.flush()
+        TrackerLog.flush()
     }
 
     // ---------- Status notification (keeps the service alive while paused) ----------
@@ -210,6 +232,7 @@ class ShieldVpnService : VpnService() {
     }
 
     override fun onDestroy() {
+        if (instance === this) instance = null
         try { carConnection?.type?.removeObserver(carObserver) } catch (e: Exception) {}
         Store.vpnPaused.value = false
         stopShield()
@@ -251,17 +274,36 @@ class ShieldVpnService : VpnService() {
             return
         }
 
+        // Known phishing, scam and malware sites are stopped first, in every app.
+        val threat = ThreatLists.match(q.domain)
+        if (threat != null) {
+            write(output, DnsPacket.wrapReply(q, DnsPacket.blockedReply(q)))
+            Store.recordDns(q.domain, app, blocked = true, countAsTracker = false, note = "Dangerous site")
+            Stats.record(app, pkg, blocked = true, company = null)
+            ThreatLists.onBlocked(applicationContext, q.domain, app, threat)
+            return
+        }
+
         val info = TrackerInfo.lookup(q.domain, reportedScam = false)
         if (Blocklist.isBlocked(q.domain)) {
             write(output, DnsPacket.wrapReply(q, DnsPacket.blockedReply(q)))
             Store.recordDns(q.domain, app, blocked = true)
-            Stats.record(app, pkg, blocked = true, company = info?.company ?: TrackerInfo.baseDomain(q.domain))
+            val company = info?.company ?: TrackerInfo.baseDomain(q.domain)
+            Stats.record(app, pkg, blocked = true, company = company)
+            logHit(q.domain, company, app, pkg, blocked = true)
             return
         }
         val reply = forward(q.payload, q.domain) ?: return
         write(output, DnsPacket.wrapReply(q, reply))
         Store.recordDns(q.domain, app, blocked = false)
-        Stats.record(app, pkg, blocked = false, company = info?.takeIf { it.category.tracker }?.company)
+        val trackerCompany = info?.takeIf { it.category.tracker }?.company
+        Stats.record(app, pkg, blocked = false, company = trackerCompany)
+        if (trackerCompany != null) logHit(q.domain, trackerCompany, app, pkg, blocked = false)
+    }
+
+    private fun logHit(domain: String, company: String, app: String, pkg: String?, blocked: Boolean) {
+        val screenOn = try { getSystemService(android.os.PowerManager::class.java)?.isInteractive ?: true } catch (e: Exception) { true }
+        TrackerLog.record(TrackerHit(System.currentTimeMillis(), TrackerInfo.baseDomain(domain), company, app, pkg ?: "", !screenOn, blocked))
     }
 
     /** Home-network names (device names, router) must be answered by the router, not the internet. */

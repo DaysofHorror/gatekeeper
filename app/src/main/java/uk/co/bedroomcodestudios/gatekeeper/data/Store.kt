@@ -62,16 +62,47 @@ data class RoomReading(
     val linkMbps: Int,
 )
 
+/** New device alerts settings. */
+data class DeviceWatchSettings(
+    val enabled: Boolean = false,
+    val intervalMinutes: Int = 60,
+    val homeGateway: String = "",
+    val lastCheck: Long = 0L,
+    val lastCount: Int = 0,
+)
+
+/** One router check-up result. */
+data class SpeedResult(
+    val time: Long,
+    val downMbps: Double,
+    val upMbps: Double,
+    val routerMs: Int?,
+    val internetMs: Int?,
+    val rssi: Int?,
+)
+
 /** Everything Gatekeeper remembers, shared between the screens and the background guards. */
 object Store {
+    const val ANDROID_AUTO = "com.google.android.projection.gearhead"
+
+    /** Left out of the firewall from day one so the car connection always works. */
+    val DEFAULT_BYPASS = setOf(ANDROID_AUTO)
+
+    /** Apps the firewall never touches (their traffic skips the VPN completely). */
+    val bypassApps = MutableStateFlow<Set<String>>(emptySet())
+
+    /** Step aside automatically while the phone is connected to Android Auto. */
+    val autoPauseInCar = MutableStateFlow(true)
+
+    /** True while the firewall is switched on but paused because the car is connected. */
+    val vpnPaused = MutableStateFlow(false)
+
+    /** The car's Bluetooth (address to name). When the phone connects to it, the firewall pauses. */
+    val carBluetooth = MutableStateFlow<Pair<String, String>?>(null)
     private const val MAX_CALL_LOG = 200
     private const val MAX_DNS_LOG = 400
     private const val MAX_ALERTS = 100
     private const val MAX_SENSOR_LOG = 200
-
-    const val ANDROID_AUTO = "com.google.android.projection.gearhead"
-    /** Left out of the firewall from day one so the car connection always works. */
-    val DEFAULT_BYPASS = setOf(ANDROID_AUTO)
 
     private lateinit var prefs: SharedPreferences
 
@@ -89,12 +120,6 @@ object Store {
     val vpnRunning = MutableStateFlow(false)
     /** Package names of apps the user has put to sleep (all their lookups blocked). */
     val sleepingApps = MutableStateFlow<Set<String>>(emptySet())
-    /** Apps the firewall never touches (their traffic skips the VPN completely). */
-    val bypassApps = MutableStateFlow<Set<String>>(emptySet())
-    /** Step aside automatically while the phone is connected to Android Auto. */
-    val autoPauseInCar = MutableStateFlow(true)
-    /** True while the firewall is switched on but paused because the car is connected. */
-    val vpnPaused = MutableStateFlow(false)
     val checksRun = MutableStateFlow(0)
 
     val alerts = MutableStateFlow<List<Alert>>(emptyList())
@@ -108,6 +133,10 @@ object Store {
     val roomReadings = MutableStateFlow<Map<String, RoomReading>>(emptyMap())
     /** Devices seen on the home network before, as "name|ip" keys. */
     val knownDevices = MutableStateFlow<Set<String>>(emptySet())
+    val knownIps = MutableStateFlow<Set<String>>(emptySet())
+    val knownNames = MutableStateFlow<Set<String>>(emptySet())
+    val deviceWatch = MutableStateFlow(DeviceWatchSettings())
+    val speedHistory = MutableStateFlow<List<SpeedResult>>(emptyList())
     val reportsSent = MutableStateFlow(0)
 
     lateinit var installId: String
@@ -155,9 +184,30 @@ object Store {
         allowDomains.value = prefs.getStringSet("allowDomains", emptySet())!!.toSet()
         customBlockDomains.value = prefs.getStringSet("customBlockDomains", emptySet())!!.toSet()
         sleepingApps.value = prefs.getStringSet("sleepingApps", emptySet())!!.toSet()
+        knownDevices.value = prefs.getStringSet("knownDevices", emptySet())!!.toSet()
         bypassApps.value = prefs.getStringSet("bypassApps", null)?.toSet() ?: DEFAULT_BYPASS
         autoPauseInCar.value = prefs.getBoolean("autoPauseInCar", true)
-        knownDevices.value = prefs.getStringSet("knownDevices", emptySet())!!.toSet()
+        carBluetooth.value = prefs.getString("carBtAddr", null)?.let { it to (prefs.getString("carBtName", null) ?: "Car") }
+        // v1.4 stored devices as "name|ip"; split those out the first time v1.5 runs.
+        knownIps.value = prefs.getStringSet("knownIps", null)?.toSet()
+            ?: knownDevices.value.map { it.substringAfterLast('|') }.toSet()
+        knownNames.value = prefs.getStringSet("knownNames", null)?.toSet()
+            ?: knownDevices.value.map { it.substringBeforeLast('|') }.filter { it.isNotBlank() }.toSet()
+        deviceWatch.value = DeviceWatchSettings(
+            enabled = prefs.getBoolean("dwEnabled", false),
+            intervalMinutes = prefs.getInt("dwInterval", 60),
+            homeGateway = prefs.getString("dwGateway", "") ?: "",
+            lastCheck = prefs.getLong("dwLastCheck", 0L),
+            lastCount = prefs.getInt("dwLastCount", 0),
+        )
+        speedHistory.value = readArray("speedHistory").map {
+            SpeedResult(
+                it.optLong("t"), it.optDouble("d"), it.optDouble("u"),
+                if (it.has("r")) it.optInt("r") else null,
+                if (it.has("i")) it.optInt("i") else null,
+                if (it.has("s")) it.optInt("s") else null,
+            )
+        }
         roomReadings.value = try {
             val o = JSONObject(prefs.getString("roomReadings", "{}") ?: "{}")
             val m = mutableMapOf<String, RoomReading>()
@@ -341,9 +391,66 @@ object Store {
         prefs.edit().remove("roomReadings").apply()
     }
 
-    fun rememberDevices(keys: Collection<String>) {
+    fun rememberDevices(keys: Collection<String>, ips: Collection<String>, names: Collection<String>) {
         knownDevices.update { it + keys }
-        prefs.edit().putStringSet("knownDevices", knownDevices.value).apply()
+        knownIps.update { it + ips }
+        knownNames.update { it + names }
+        prefs.edit()
+            .putStringSet("knownDevices", knownDevices.value)
+            .putStringSet("knownIps", knownIps.value)
+            .putStringSet("knownNames", knownNames.value)
+            .apply()
+    }
+
+    /** Forget every device, so the next scan becomes the new "normal". */
+    fun forgetDevices() {
+        knownDevices.value = emptySet()
+        knownIps.value = emptySet()
+        knownNames.value = emptySet()
+        prefs.edit().remove("knownDevices").putStringSet("knownIps", emptySet()).putStringSet("knownNames", emptySet()).apply()
+    }
+
+    fun setBypass(pkg: String, bypass: Boolean) {
+        if (pkg.isBlank()) return
+        bypassApps.update { if (bypass) it + pkg else it - pkg }
+        prefs.edit().putStringSet("bypassApps", bypassApps.value).apply()
+    }
+
+    fun setAutoPauseInCar(on: Boolean) {
+        autoPauseInCar.value = on
+        prefs.edit().putBoolean("autoPauseInCar", on).apply()
+    }
+
+    fun setCarBluetooth(address: String?, name: String?) {
+        carBluetooth.value = address?.let { it to (name ?: "Car") }
+        prefs.edit().putString("carBtAddr", address).putString("carBtName", name).apply()
+    }
+
+    fun updateDeviceWatch(change: (DeviceWatchSettings) -> DeviceWatchSettings) {
+        deviceWatch.update(change)
+        val s = deviceWatch.value
+        prefs.edit()
+            .putBoolean("dwEnabled", s.enabled)
+            .putInt("dwInterval", s.intervalMinutes)
+            .putString("dwGateway", s.homeGateway)
+            .putLong("dwLastCheck", s.lastCheck)
+            .putInt("dwLastCount", s.lastCount)
+            .apply()
+    }
+
+    fun markDeviceCheck(time: Long, count: Int) = updateDeviceWatch { it.copy(lastCheck = time, lastCount = count) }
+
+    fun addSpeedResult(r: SpeedResult) {
+        speedHistory.update { listOf(r) + it } // every test is kept
+        val arr = JSONArray()
+        speedHistory.value.forEach { x ->
+            val o = JSONObject().put("t", x.time).put("d", x.downMbps).put("u", x.upMbps)
+            x.routerMs?.let { o.put("r", it) }
+            x.internetMs?.let { o.put("i", it) }
+            x.rssi?.let { o.put("s", it) }
+            arr.put(o)
+        }
+        prefs.edit().putString("speedHistory", arr.toString()).apply()
     }
 
     // ---------- Trackers ----------
@@ -371,17 +478,6 @@ object Store {
             .putStringSet("allowDomains", allowDomains.value)
             .putStringSet("customBlockDomains", customBlockDomains.value)
             .apply()
-    }
-
-    fun setBypass(pkg: String, bypass: Boolean) {
-        if (pkg.isBlank()) return
-        bypassApps.update { if (bypass) it + pkg else it - pkg }
-        prefs.edit().putStringSet("bypassApps", bypassApps.value).apply()
-    }
-
-    fun setAutoPauseInCar(on: Boolean) {
-        autoPauseInCar.value = on
-        prefs.edit().putBoolean("autoPauseInCar", on).apply()
     }
 
     fun setSleeping(pkg: String, asleep: Boolean) {

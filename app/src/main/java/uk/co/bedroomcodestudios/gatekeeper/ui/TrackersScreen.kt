@@ -1,5 +1,8 @@
 package uk.co.bedroomcodestudios.gatekeeper.ui
 
+import uk.co.bedroomcodestudios.gatekeeper.xray.DataTypes
+import uk.co.bedroomcodestudios.gatekeeper.vpn.ThreatLists
+
 import android.app.Activity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -36,13 +39,15 @@ import java.util.Locale
 fun TrackersScreen() {
     val context = LocalContext.current
     val running by Store.vpnRunning.collectAsState()
-    val paused by Store.vpnPaused.collectAsState()
-    val autoPause by Store.autoPauseInCar.collectAsState()
-    val bypass by Store.bypassApps.collectAsState()
-    var pickBypass by remember { mutableStateOf(false) }
     val log by Store.dnsLog.collectAsState()
     val today by Store.trackersToday.collectAsState()
     val allowed by Store.allowDomains.collectAsState()
+    val paused by Store.vpnPaused.collectAsState()
+    val autoPause by Store.autoPauseInCar.collectAsState()
+    val bypass by Store.bypassApps.collectAsState()
+    val carBt by Store.carBluetooth.collectAsState()
+    var pickBypass by remember { mutableStateOf(false) }
+    var pickCar by remember { mutableStateOf(false) }
     val custom by Store.customBlockDomains.collectAsState()
     var blockedOnly by remember { mutableStateOf(true) }
     var selected by remember { mutableStateOf<DnsEvent?>(null) }
@@ -81,7 +86,7 @@ fun TrackersScreen() {
                         Text(
                             when {
                                 running -> "Scanning for trackers"
-                                paused -> "Paused for Android Auto"
+                                paused -> "Paused for the car"
                                 else -> "Firewall off"
                             },
                             color = if (paused) GK.Caution else GK.Text, fontWeight = FontWeight.SemiBold,
@@ -101,16 +106,37 @@ fun TrackersScreen() {
                         Guards.stopFirewall(context)
                     }
                 }
+                Text(
+                    "Tip: if Private DNS is set to a specific provider in your phone's settings, apps skip the firewall. Set it to Automatic or Off.",
+                    color = GK.Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+        }
+
+        item {
+            Panel(Modifier.padding(top = 8.dp)) {
+                Text("In the car", color = GK.Text, fontWeight = FontWeight.SemiBold)
                 ToggleRow(
                     "Pause in the car",
-                    "Steps aside while your phone is connected to Android Auto, then switches back on when you disconnect.",
+                    "Steps aside when your phone connects to the car (its Bluetooth or Android Auto), then switches back on when you leave.",
                     autoPause,
                 ) { Store.setAutoPauseInCar(it) }
                 Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable { pickBypass = true }
-                        .padding(vertical = 10.dp),
+                    Modifier.fillMaxWidth().clickable { pickCar = true }.padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Your car's Bluetooth", color = GK.Text, fontWeight = FontWeight.Medium)
+                        Text(
+                            carBt?.second?.let { "$it: pauses as soon as the phone connects, so wireless Android Auto can link up." }
+                                ?: "Not set. Choose your car so the firewall pauses before Android Auto starts (recommended for wireless Android Auto).",
+                            color = if (carBt == null) GK.Caution else GK.Muted, fontSize = 13.sp,
+                        )
+                    }
+                    Text(if (carBt == null) "Choose ›" else "Change ›", color = GK.Gold, fontWeight = FontWeight.SemiBold)
+                }
+                Row(
+                    Modifier.fillMaxWidth().clickable { pickBypass = true }.padding(vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
@@ -122,14 +148,12 @@ fun TrackersScreen() {
                     }
                     Text("Edit ›", color = GK.Gold, fontWeight = FontWeight.SemiBold)
                 }
-                Text(
-                    "Tip: if Private DNS is set to a specific provider in your phone's settings, apps skip the firewall. Set it to Automatic or Off.",
-                    color = GK.Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp),
-                )
             }
         }
 
-        item { SegmentedTabs(listOf("Live", "Companies", "Apps", "Activity"), view) { view = it } }
+        item { ThreatPanel(running) }
+
+        item { SegmentedTabs(listOf("Live", "Companies", "Apps", "Activity", "X-ray"), view) { view = it } }
 
         when (view) {
             1 -> item {
@@ -144,6 +168,7 @@ fun TrackersScreen() {
             }
             2 -> item { Column { AppScores(appSummaries, sleeping, onTap = { appSheet = it }, onPickSleep = { pickSleep = true }) } }
             3 -> item { Column { ActivityView(statsVersion) } }
+            4 -> item { Column { XrayView() } }
             else -> {}
         }
         if (view == 0) {
@@ -215,6 +240,7 @@ fun TrackersScreen() {
                 }
                 Spacer(Modifier.width(8.dp))
                 if (e.note == "Asleep") Pill("Asleep", GK.Muted, GK.Panel)
+                else if (e.note == "Dangerous site") Pill("Dangerous", GK.Danger, GK.DangerDeep)
                 else if (e.blocked) Pill("Blocked", GK.Danger, GK.DangerDeep) else Pill("Allowed", GK.Safe, GK.SafeDeep)
             }
             }
@@ -259,6 +285,7 @@ fun TrackersScreen() {
     appSheet?.let { a -> AppSheet(a) { appSheet = null } }
     if (pickSleep) SleepPicker { pickSleep = false }
     if (pickBypass) BypassPicker { pickBypass = false }
+    if (pickCar) CarPicker { pickCar = false }
 }
 
 @Composable
@@ -266,7 +293,13 @@ private fun TrackerSheet(e: DnsEvent, log: List<DnsEvent>, onClose: () -> Unit) 
     val reported = remember(e.domain) { Blocklist.isReportedScam(e.domain) }
     val details = remember(e.domain, reported) { TrackerInfo.lookup(e.domain, reported) }
     val base = remember(e.domain) { TrackerInfo.baseDomain(e.domain) }
-    val why = remember(e.domain) { if (e.note == "Asleep") "Blocked because you put ${e.app} to sleep" else Blocklist.reason(e.domain) }
+    val why = remember(e.domain) {
+        when (e.note) {
+            "Asleep" -> "Blocked because you put ${e.app} to sleep"
+            "Dangerous site" -> ThreatLists.match(e.domain)?.let { "On the ${it.name.lowercase()} list: ${it.detail}" } ?: "Blocked as a dangerous site"
+            else -> Blocklist.reason(e.domain)
+        }
+    }
     val sameBase = log.filter { TrackerInfo.baseDomain(it.domain) == base }
     val askedBy = sameBase.groupingBy { it.app }.eachCount().entries.sortedByDescending { it.value }
     val catColor = when {
@@ -316,12 +349,24 @@ private fun TrackerSheet(e: DnsEvent, log: List<DnsEvent>, onClose: () -> Unit) 
                 Text("WHY ${if (e.blocked) "BLOCKED" else "ALLOWED"}", color = GK.Muted, fontSize = 11.sp, letterSpacing = 1.sp, fontWeight = FontWeight.SemiBold)
                 Text(why, color = GK.Text, fontSize = 13.sp)
 
-                Spacer(Modifier.height(14.dp))
-                Text("APPS THAT CONTACTED $base".uppercase(), color = GK.Muted, fontSize = 11.sp, letterSpacing = 1.sp, fontWeight = FontWeight.SemiBold)
-                askedBy.take(6).forEach { (app, count) ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-                        Text(app, color = GK.Text, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                        Text("$count×", color = GK.Gold, fontSize = 13.sp)
+                if (details != null && details.category.tracker) {
+                    SheetLabel("What it typically collects")
+                    DataTypeChips(DataTypes.forCompany(details.company, details.category))
+                    Text(
+                        "These are the kinds of data ${details.company}'s tools usually gather. Because this was ${if (e.blocked) "blocked, none of it was sent." else "allowed, it may have been sent."}",
+                        color = GK.Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
+                if (details?.category?.tracker == true || e.blocked) {
+                    TrackerTimeline(details?.company, base)
+                } else {
+                    Spacer(Modifier.height(14.dp))
+                    Text("APPS THAT CONTACTED $base".uppercase(), color = GK.Muted, fontSize = 11.sp, letterSpacing = 1.sp, fontWeight = FontWeight.SemiBold)
+                    askedBy.take(6).forEach { (app, count) ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                            Text(app, color = GK.Text, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                            Text("$count×", color = GK.Gold, fontSize = 13.sp)
+                        }
                     }
                 }
 

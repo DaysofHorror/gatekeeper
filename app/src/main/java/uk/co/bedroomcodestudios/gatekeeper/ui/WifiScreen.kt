@@ -48,6 +48,7 @@ import kotlinx.coroutines.launch
 import uk.co.bedroomcodestudios.gatekeeper.data.RoomReading
 import uk.co.bedroomcodestudios.gatekeeper.data.Store
 import uk.co.bedroomcodestudios.gatekeeper.wifi.DeviceKind
+import uk.co.bedroomcodestudios.gatekeeper.wifi.DeviceWatch
 import uk.co.bedroomcodestudios.gatekeeper.wifi.House
 import uk.co.bedroomcodestudios.gatekeeper.wifi.NetDevice
 import uk.co.bedroomcodestudios.gatekeeper.wifi.NetworkScanner
@@ -55,9 +56,9 @@ import uk.co.bedroomcodestudios.gatekeeper.wifi.WifiSample
 import uk.co.bedroomcodestudios.gatekeeper.wifi.WifiSampler
 
 @Composable
-fun WifiScreen() {
+fun WifiScreen(viewState: MutableIntState) {
     val context = LocalContext.current
-    var view by remember { mutableIntStateOf(0) }
+    val view = viewState.intValue
     var current by remember { mutableStateOf<WifiSample?>(null) }
     val history = remember { mutableStateListOf<Int>() }
 
@@ -82,11 +83,12 @@ fun WifiScreen() {
     ) {
         ScreenTitle("Wi-Fi", "Signal around the house and what's on your network")
         ConnectionCard(current)
-        SegmentedTabs(listOf("House map", "Live", "Devices"), view) { view = it }
+        SegmentedTabs(listOf("House", "Live", "Devices", "Check-up"), view) { viewState.intValue = it }
         when (view) {
             0 -> HouseSection(current)
             1 -> LiveSection(current, history)
-            else -> DevicesSection()
+            2 -> DevicesSection()
+            else -> RouterCheckSection(current)
         }
         Spacer(Modifier.height(24.dp))
     }
@@ -555,6 +557,8 @@ private fun DevicesSection() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val known by Store.knownDevices.collectAsState()
+    val knownIps by Store.knownIps.collectAsState()
+    val knownNames by Store.knownNames.collectAsState()
     var devices by remember { mutableStateOf<List<NetDevice>>(emptyList()) }
     var scanning by remember { mutableStateOf(false) }
     var done by remember { mutableIntStateOf(0) }
@@ -571,7 +575,7 @@ private fun DevicesSection() {
             }
             devices = result
             scanning = false
-            Store.rememberDevices(result.map { it.key })
+            DeviceWatch.remember(result)
             firstScan = false
         }
     }
@@ -603,7 +607,9 @@ private fun DevicesSection() {
         }
     }
 
-    val newOnes = if (firstScan) emptyList() else devices.filter { it.key !in known && !scanning }
+    DeviceAlertsPanel()
+
+    val newOnes = if (firstScan || scanning) emptyList() else devices.filter { DeviceWatch.isNew(it, knownIps, knownNames) }
     if (newOnes.isNotEmpty()) {
         Panel {
             Text("${newOnes.size} new device${if (newOnes.size > 1) "s" else ""} since last scan", color = GK.Caution, fontWeight = FontWeight.SemiBold)
@@ -613,7 +619,7 @@ private fun DevicesSection() {
 
     devices.forEachIndexed { i, d ->
         Reveal(if (i < 10) i else 0) {
-            DeviceRow(d, isNew = !firstScan && d.key !in known)
+            DeviceRow(d, isNew = !firstScan && DeviceWatch.isNew(d, knownIps, knownNames))
         }
     }
 
@@ -664,5 +670,92 @@ private fun DeviceRow(d: NetDevice, isNew: Boolean) {
             Text("${d.kind.label} · ${d.details}", color = GK.Muted, fontSize = 12.sp, maxLines = 2)
         }
         if (isNew) Pill("New", GK.Caution, GK.CautionDeep)
+    }
+}
+
+// ---------------------------------------------------------------- New device alerts
+
+@Composable
+private fun DeviceAlertsPanel() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val settings by Store.deviceWatch.collectAsState()
+    var checking by remember { mutableStateOf(false) }
+    var lastResult by remember { mutableStateOf<String?>(null) }
+    val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    fun turnOn() {
+        val gw = WifiSampler.gatewayIp(context) ?: ""
+        Store.updateDeviceWatch { it.copy(enabled = true, homeGateway = gw) }
+        DeviceWatch.schedule(context)
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        // Learn what's normal straight away, so the first background check has something to compare with.
+        if (Store.knownIps.value.isEmpty()) scope.launch { checking = true; DeviceWatch.check(context); checking = false }
+    }
+
+    SectionLabel("New device alerts")
+    Panel {
+        ToggleRow(
+            "Tell me when something new joins",
+            "Scans your home Wi-Fi in the background and sends a notification for any device it hasn't seen before.",
+            settings.enabled,
+        ) { on ->
+            if (on) turnOn() else {
+                Store.updateDeviceWatch { it.copy(enabled = false) }
+                DeviceWatch.schedule(context)
+            }
+        }
+        if (settings.enabled) {
+            Text("How often", color = GK.Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                DeviceWatch.intervals.forEach { (mins, label) ->
+                    val sel = settings.intervalMinutes == mins
+                    Text(
+                        label, color = if (sel) GK.Night else GK.Text, fontSize = 12.sp,
+                        modifier = Modifier
+                            .background(if (sel) GK.Gold else GK.Card, RoundedCornerShape(50))
+                            .clickable {
+                                Store.updateDeviceWatch { it.copy(intervalMinutes = mins) }
+                                DeviceWatch.schedule(context)
+                            }
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                    )
+                }
+            }
+            val last = settings.lastCheck
+            Text(
+                if (last == 0L) "No background check yet."
+                else "Last check: ${java.text.SimpleDateFormat("d/M/yy HH:mm", java.util.Locale.UK).format(java.util.Date(last))} · ${settings.lastCount} devices",
+                color = GK.Muted, fontSize = 12.sp,
+            )
+            Text(
+                "Only runs on your home Wi-Fi (router ${settings.homeGateway.ifBlank { "unknown" }}) and only on Wi-Fi, never mobile data. Android may delay checks a little to save battery.",
+                color = GK.Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp),
+            )
+            lastResult?.let { Text(it, color = GK.Gold, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp)) }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                TextButton(enabled = !checking, onClick = {
+                    scope.launch {
+                        checking = true
+                        val fresh = DeviceWatch.check(context)
+                        lastResult = if (fresh.isEmpty()) "Checked: nothing new." else "Found ${fresh.size} new: ${fresh.joinToString { it.name }}"
+                        checking = false
+                    }
+                }) { Text(if (checking) "Checking…" else "Check now", color = GK.Gold) }
+                TextButton(onClick = {
+                    Store.updateDeviceWatch { it.copy(homeGateway = WifiSampler.gatewayIp(context) ?: "") }
+                    lastResult = "This Wi-Fi is now set as home."
+                }) { Text("This is home", color = GK.Muted) }
+                TextButton(onClick = {
+                    Store.forgetDevices()
+                    lastResult = "Forgotten. The next scan becomes the new normal."
+                }) { Text("Forget all", color = GK.Muted) }
+            }
+        }
     }
 }

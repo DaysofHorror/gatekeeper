@@ -72,7 +72,7 @@ fun HomeScreen(resumeTick: Int, showReport: MutableState<Boolean>, goTo: (Int) -
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp)
     ) {
-        ScreenTitle("Gatekeeper", "Scam & Tracker Shield")
+        ScreenTitle("Gatekeeper", "Scam & Tracker Shield · v${uk.co.bedroomcodestudios.gatekeeper.BuildConfig.VERSION_NAME} (build ${uk.co.bedroomcodestudios.gatekeeper.BuildConfig.BUILD_NUMBER})")
 
         // Status hero
         Column(
@@ -157,7 +157,7 @@ fun HomeScreen(resumeTick: Int, showReport: MutableState<Boolean>, goTo: (Int) -
             GuardCard(
                 icon = Icons.Outlined.VisibilityOff,
                 title = "Tracker firewall",
-                detail = if (firewallPaused) "Paused while you're connected to Android Auto"
+                detail = if (firewallPaused) "Paused while you're in the car"
                 else if (firewallOn) "Blocking tracking and ad servers in every app"
                 else "Stop apps quietly reporting what you do to advertisers",
                 on = firewallOn,

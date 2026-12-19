@@ -70,7 +70,7 @@ fun SegmentedTabs(options: List<String>, selected: Int, onSelect: (Int) -> Unit)
                     .padding(vertical = 9.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(label, color = fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text(label, color = fg, fontSize = if (options.size >= 5) 11.sp else 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
             }
         }
     }
@@ -202,10 +202,13 @@ fun CompanySheet(company: String, onClose: () -> Unit) {
                     described?.second ?: "A server Gatekeeper blocked. It isn't in the built-in guide yet.",
                     color = GK.Text, fontSize = 14.sp,
                 )
+                SheetLabel("What it typically collects")
+                DataTypeChips(uk.co.bedroomcodestudios.gatekeeper.xray.DataTypes.forCompany(company, described?.first))
                 Spacer(Modifier.height(14.dp))
                 Text("APPS THAT CONTACTED IT", color = GK.Muted, fontSize = 11.sp, letterSpacing = 1.sp, fontWeight = FontWeight.SemiBold)
                 val top = apps.maxOfOrNull { it.second }?.coerceAtLeast(1) ?: 1
                 apps.take(8).forEach { (app, n) -> BarRow(app, n, top, GK.Gold) }
+                TrackerTimeline(company, company)
             }
         },
         confirmButton = { TextButton(onClick = onClose) { Text("Close", color = GK.Gold) } },
@@ -310,6 +313,7 @@ fun AppSheet(a: AppSummary, onClose: () -> Unit) {
                     val top = sorted.first().value.coerceAtLeast(1)
                     sorted.take(10).forEachIndexed { i, (c, n) -> BarRow(c, n, top, BubblePalette[i % BubblePalette.size]) }
                 }
+                AppProfile(a.app, a.pkg, a.companies)
                 if (canSleep) {
                     Spacer(Modifier.height(10.dp))
                     ToggleRow(
@@ -597,5 +601,67 @@ fun BypassPicker(onClose: () -> Unit) {
             }
         },
         confirmButton = { TextButton(onClick = close) { Text("Done", color = GK.Gold) } },
+    )
+}
+
+// ---------------------------------------------------------------- Car Bluetooth picker
+
+@Composable
+fun CarPicker(onClose: () -> Unit) {
+    val context = LocalContext.current
+    val current by Store.carBluetooth.collectAsState()
+    val perm = uk.co.bedroomcodestudios.gatekeeper.vpn.CarBluetooth.permission()
+    var granted by remember {
+        mutableStateOf(perm == null || context.checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED)
+    }
+    val launcher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) { granted = it }
+    LaunchedEffect(Unit) { if (!granted && perm != null) launcher.launch(perm) }
+    val devices = remember(granted) { if (granted) uk.co.bedroomcodestudios.gatekeeper.vpn.CarBluetooth.paired(context) else emptyList() }
+
+    AlertDialog(
+        onDismissRequest = onClose,
+        containerColor = GK.Panel,
+        title = { Text("Which one is your car?", color = GK.Text) },
+        text = {
+            LazyColumn(Modifier.heightIn(max = 460.dp)) {
+                item {
+                    Text(
+                        "When your phone connects to this Bluetooth, the firewall pauses straight away, before Android Auto starts. It comes back on when you leave the car.",
+                        color = GK.Muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                    if (!granted) {
+                        Text("Gatekeeper needs the \"Nearby devices\" permission to see your paired Bluetooth devices.", color = GK.Caution, fontSize = 13.sp)
+                        TextButton(onClick = { if (perm != null) launcher.launch(perm) }) { Text("Allow", color = GK.Gold) }
+                    } else if (devices.isEmpty()) {
+                        Text("No paired Bluetooth devices found.", color = GK.Muted)
+                    }
+                }
+                items(devices) { d ->
+                    val selected = current?.first == d.address
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .background(if (selected) GK.GoldDeep else androidx.compose.ui.graphics.Color.Transparent, RoundedCornerShape(10.dp))
+                            .clickable {
+                                Store.setCarBluetooth(d.address, d.name)
+                                onClose()
+                            }
+                            .padding(horizontal = 10.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(d.name, color = GK.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (d.looksLikeCar) Text("Looks like a car", color = GK.Safe, fontSize = 11.sp)
+                        }
+                        if (selected) Text("Chosen", color = GK.Gold, fontSize = 12.sp)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text("Done", color = GK.Gold) } },
+        dismissButton = if (current != null) {
+            { TextButton(onClick = { Store.setCarBluetooth(null, null); onClose() }) { Text("Clear", color = GK.Muted) } }
+        } else null,
     )
 }

@@ -39,7 +39,8 @@ import java.util.Date
 import java.util.Locale
 
 @Composable
-fun PrivacyScreen(resumeTick: Int) {
+fun PrivacyScreen(resumeTick: Int, showSpy: MutableState<Boolean>) {
+    var showTidy by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var refresh by remember { mutableIntStateOf(0) }
@@ -68,7 +69,9 @@ fun PrivacyScreen(resumeTick: Int) {
             .fillMaxSize()
             .padding(horizontal = 20.dp)
     ) {
-        item { ScreenTitle("Privacy", "Message watch, mic & camera log, password check") }
+        item { ScreenTitle("Privacy", "Spy check, message watch, mic & camera log, password check") }
+        item { SpyCheckCard { showSpy.value = true } }
+        item { ForgottenAppsCard { showTidy = true } }
 
         // ---------- Message watch ----------
         item {
@@ -249,6 +252,8 @@ fun PrivacyScreen(resumeTick: Int) {
         }
         item { Spacer(Modifier.height(24.dp)) }
     }
+    if (showSpy.value) SpyCheckScreen { showSpy.value = false }
+    if (showTidy) ForgottenAppsScreen(resumeTick) { showTidy = false }
 }
 
 @Composable
