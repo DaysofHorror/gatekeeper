@@ -16,6 +16,8 @@ import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -49,6 +51,17 @@ fun PrivacyScreen(resumeTick: Int, showSpy: MutableState<Boolean>) {
     val notifyOn = remember(resumeTick, refresh) { Alerts.canPost(context) }
     val watch by Store.watchSettings.collectAsState()
     val sensors by Store.sensorLog.collectAsState()
+    val hideShort by Store.sensorHideShort.collectAsState()
+    var sensorFilter by remember { mutableIntStateOf(2) } // 0 Camera, 1 Mic, 2 All
+    LaunchedEffect(resumeTick) { Store.pruneSensors() }
+    val sensorGroups = remember(sensors, hideShort, sensorFilter) {
+        groupSensors(
+            sensors.filter { e ->
+                (sensorFilter == 2 || e.sensor == (if (sensorFilter == 0) "Camera" else "Microphone")) &&
+                    !(hideShort && isBlip(e))
+            },
+        )
+    }
     val communityNumbers by Store.communityNumbers.collectAsState()
     val communityDomains by Store.communityDomains.collectAsState()
     val synced by Store.communitySynced.collectAsState()
@@ -125,9 +138,7 @@ fun PrivacyScreen(resumeTick: Int, showSpy: MutableState<Boolean>) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) { SectionLabel("Microphone & camera log") }
-                if (sensors.isNotEmpty()) {
-                    TextButton(onClick = { Store.clearSensors() }) { Text("Clear", color = GK.Gold) }
-                }
+                if (sensors.isNotEmpty()) SensorClearMenu()
             }
             Panel {
                 ToggleRow(
@@ -138,6 +149,11 @@ fun PrivacyScreen(resumeTick: Int, showSpy: MutableState<Boolean>) {
                     Store.updateWatchSettings { it.copy(logSensors = on) }
                     GuardListenerService.instance?.refreshSensors()
                 }
+                ToggleRow(
+                    "Hide quick blips (under 2 seconds)",
+                    "Apps often switch the mic or camera on for a split second, e.g. to check it works. Uses still going on are always shown.",
+                    hideShort,
+                ) { Store.setSensorHideShort(it) }
                 if (!usageOn) {
                     Text(
                         "Allow usage access so Gatekeeper can show which app was on screen at the time.",
@@ -148,18 +164,38 @@ fun PrivacyScreen(resumeTick: Int, showSpy: MutableState<Boolean>) {
                     }
                 }
             }
+            if (sensors.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                val camCount = sensors.count { it.sensor == "Camera" }
+                val micCount = sensors.count { it.sensor == "Microphone" }
+                SegmentedTabs(listOf("Camera ($camCount)", "Mic ($micCount)", "All"), sensorFilter) { sensorFilter = it }
+            }
         }
-        if (sensors.isEmpty()) {
+        if (sensorGroups.isEmpty()) {
             item {
                 Text(
-                    if (watchOn) "Nothing logged yet. Open the camera or make a voice note to test it."
-                    else "Turn on message watch to start the log.",
+                    when {
+                        !watchOn -> "Turn on message watch to start the log."
+                        sensors.isEmpty() -> "Nothing logged yet. Open the camera or make a voice note to test it."
+                        hideShort -> "Nothing to show. Quick blips under 2 seconds are hidden."
+                        else -> "Nothing to show for this filter."
+                    },
                     color = GK.Muted, fontSize = 13.sp, modifier = Modifier.padding(8.dp),
                 )
             }
         }
-        itemsIndexed(sensors.take(100)) { i, e ->
-            Reveal(if (i < 8) i else 0) { SensorRow(e, dayFormat) }
+        itemsIndexed(sensorGroups.take(100), key = { _, g -> g.events.first().id }) { i, g ->
+            Reveal(if (i < 8) i else 0) { SensorGroupRow(g, dayFormat) }
+        }
+        if (sensors.isNotEmpty()) {
+            item {
+                val hidden = if (hideShort) sensors.count { isBlip(it) } else 0
+                Text(
+                    (if (hidden > 0) "$hidden quick blip${if (hidden == 1) "" else "s"} hidden. " else "") +
+                        "Entries older than 7 days are deleted automatically.",
+                    color = GK.Muted, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
         }
 
         // ---------- Password check ----------
@@ -268,47 +304,129 @@ private fun MiniStat(label: String, value: Int, modifier: Modifier = Modifier) {
     }
 }
 
-@Composable
-private fun SensorRow(e: SensorEvent, format: SimpleDateFormat) {
-    val isMic = e.sensor == "Microphone"
-    val live = e.end == null
-    val duration = ((e.end ?: System.currentTimeMillis()) - e.start).coerceAtLeast(0L) / 1000
-    val durationText = when {
-        live -> "in use now"
-        duration < 60 -> "${duration}s"
-        else -> "${duration / 60}m ${duration % 60}s"
+/** A use under 2 seconds that has finished. */
+private fun isBlip(e: SensorEvent): Boolean = e.end != null && e.end - e.start < 2000
+
+/** Back-to-back uses by the same app, of the same sensor, on the same day, shown as one row. */
+private class SensorGroup(val events: List<SensorEvent>) {
+    val first get() = events.first()
+    val live get() = events.any { it.end == null }
+    val newest get() = events.maxOf { it.start }
+    val oldest get() = events.minOf { it.start }
+    val totalMs get() = events.sumOf { ((it.end ?: System.currentTimeMillis()) - it.start).coerceAtLeast(0L) }
+    val anyScreenOff get() = events.any { !it.screenOn }
+}
+
+private fun groupSensors(list: List<SensorEvent>): List<SensorGroup> {
+    val day = java.util.Calendar.getInstance()
+    fun dayOf(t: Long): Int { day.timeInMillis = t; return day.get(java.util.Calendar.YEAR) * 1000 + day.get(java.util.Calendar.DAY_OF_YEAR) }
+    val out = mutableListOf<MutableList<SensorEvent>>()
+    list.sortedByDescending { it.start }.forEach { e ->
+        val last = out.lastOrNull()?.last()
+        if (last != null && e.end != null && last.end != null &&
+            last.sensor == e.sensor && last.foregroundApp == e.foregroundApp && last.screenOn == e.screenOn &&
+            dayOf(last.start) == dayOf(e.start)
+        ) out.last() += e else out += mutableListOf(e)
     }
-    Row(
+    return out.map { SensorGroup(it) }
+}
+
+private fun durationText(ms: Long): String {
+    val s = ms / 1000
+    return when {
+        s < 60 -> "${s}s"
+        s < 3600 -> "${s / 60}m ${s % 60}s"
+        else -> "${s / 3600}h ${(s % 3600) / 60}m"
+    }
+}
+
+@Composable
+private fun SensorClearMenu() {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { open = true }) { Text("Clear ▾", color = GK.Gold) }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = GK.Panel) {
+            DropdownMenuItem(
+                text = { Text("Clear camera only", color = GK.Text) },
+                leadingIcon = { Icon(Icons.Outlined.PhotoCamera, null, tint = GK.Gold) },
+                onClick = { Store.clearSensors("Camera"); open = false },
+            )
+            DropdownMenuItem(
+                text = { Text("Clear mic only", color = GK.Text) },
+                leadingIcon = { Icon(Icons.Outlined.Mic, null, tint = GK.Gold) },
+                onClick = { Store.clearSensors("Microphone"); open = false },
+            )
+            DropdownMenuItem(
+                text = { Text("Clear all", color = GK.Danger) },
+                onClick = { Store.clearSensors(); open = false },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SensorGroupRow(g: SensorGroup, format: SimpleDateFormat) {
+    val e = g.first
+    val isMic = e.sensor == "Microphone"
+    val live = g.live
+    val count = g.events.size
+    var expanded by remember { mutableStateOf(false) }
+    val timeOnly = remember { SimpleDateFormat("HH:mm", Locale.UK) }
+    Column(
         Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
             .background(GK.Card, RoundedCornerShape(14.dp))
+            .clickable(enabled = count > 1) { expanded = !expanded }
             .padding(14.dp),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier
-                .size(38.dp)
-                .background(if (live) GK.DangerDeep else GK.Panel, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                if (isMic) Icons.Outlined.Mic else Icons.Outlined.PhotoCamera,
-                contentDescription = e.sensor,
-                tint = if (live) GK.Danger else GK.Gold,
-            )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .size(38.dp)
+                    .background(if (live) GK.DangerDeep else GK.Panel, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    if (isMic) Icons.Outlined.Mic else Icons.Outlined.PhotoCamera,
+                    contentDescription = e.sensor,
+                    tint = if (live) GK.Danger else GK.Gold,
+                )
+            }
+            Column(
+                Modifier
+                    .weight(1f)
+                    .padding(horizontal = 12.dp)
+            ) {
+                val who = if (e.screenOn) e.foregroundApp else "Screen off"
+                Text(
+                    "${if (isMic) "Mic" else "Camera"} · $who",
+                    color = GK.Text, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                val whenText = if (count > 1 && timeOnly.format(Date(g.oldest)) != timeOnly.format(Date(g.newest)))
+                    "${format.format(Date(g.oldest))} – ${timeOnly.format(Date(g.newest))}"
+                else format.format(Date(g.newest))
+                Text(
+                    (if (live) "In use now" else if (count > 1) "${durationText(g.totalMs)} in total" else durationText(g.totalMs)) + " · $whenText",
+                    color = GK.Muted, fontSize = 12.sp, maxLines = 2,
+                )
+            }
+            if (count > 1) Pill("×$count", GK.Gold, GK.GoldDeep)
+            if (g.anyScreenOff) {
+                Spacer(Modifier.width(6.dp))
+                Pill("Screen off", GK.Danger, GK.DangerDeep)
+            }
         }
-        Column(
-            Modifier
-                .weight(1f)
-                .padding(horizontal = 12.dp)
-        ) {
-            Text("${e.sensor} · $durationText", color = GK.Text, fontWeight = FontWeight.Medium)
-            Text(
-                "${format.format(Date(e.start))} · " + if (e.screenOn) "while ${e.foregroundApp} was open" else "screen was off",
-                color = GK.Muted, fontSize = 12.sp, maxLines = 2,
-            )
+        if (expanded) {
+            Spacer(Modifier.height(8.dp))
+            g.events.forEach { x ->
+                Row(Modifier.fillMaxWidth().padding(start = 50.dp, top = 3.dp)) {
+                    Text(timeOnly.format(Date(x.start)), color = GK.Muted, fontSize = 12.sp, modifier = Modifier.width(56.dp))
+                    Text(durationText(((x.end ?: System.currentTimeMillis()) - x.start).coerceAtLeast(0L)), color = GK.Text, fontSize = 12.sp)
+                }
+            }
+        } else if (count > 1) {
+            Text("Tap to see each one", color = GK.Muted.copy(alpha = 0.7f), fontSize = 11.sp, modifier = Modifier.padding(start = 50.dp, top = 4.dp))
         }
-        if (!e.screenOn) Pill("Screen off", GK.Danger, GK.DangerDeep)
     }
 }

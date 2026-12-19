@@ -102,7 +102,9 @@ object Store {
     private const val MAX_CALL_LOG = 200
     private const val MAX_DNS_LOG = 400
     private const val MAX_ALERTS = 100
-    private const val MAX_SENSOR_LOG = 200
+    private const val MAX_SENSOR_LOG = 2000
+    /** Mic & camera entries older than this are deleted automatically. */
+    const val SENSOR_KEEP_MS = 7L * 24 * 60 * 60 * 1000
 
     private lateinit var prefs: SharedPreferences
 
@@ -124,6 +126,8 @@ object Store {
 
     val alerts = MutableStateFlow<List<Alert>>(emptyList())
     val sensorLog = MutableStateFlow<List<SensorEvent>>(emptyList())
+    /** Hide mic & camera uses shorter than 2 seconds (on by default). */
+    val sensorHideShort = MutableStateFlow(true)
     val watchConnected = MutableStateFlow(false)
 
     val communityNumbers = MutableStateFlow<Set<String>>(emptySet())
@@ -181,6 +185,8 @@ object Store {
                 it.optString("f"), it.optBoolean("on", true),
             )
         }
+        sensorHideShort.value = prefs.getBoolean("sensorHideShort", true)
+        pruneSensors()
         allowDomains.value = prefs.getStringSet("allowDomains", emptySet())!!.toSet()
         customBlockDomains.value = prefs.getStringSet("customBlockDomains", emptySet())!!.toSet()
         sleepingApps.value = prefs.getStringSet("sleepingApps", emptySet())!!.toSet()
@@ -315,8 +321,10 @@ object Store {
 
     fun sensorStart(sensor: String, foregroundApp: String, screenOn: Boolean): Long {
         val id = System.nanoTime()
+        val cutoff = System.currentTimeMillis() - SENSOR_KEEP_MS
         sensorLog.update {
             (listOf(SensorEvent(id, sensor, System.currentTimeMillis(), null, foregroundApp, screenOn)) + it)
+                .filter { e -> e.end == null || e.start >= cutoff }
                 .take(MAX_SENSOR_LOG)
         }
         saveSensors()
@@ -336,9 +344,26 @@ object Store {
         saveSensors()
     }
 
-    fun clearSensors() {
-        sensorLog.value = emptyList()
-        prefs.edit().remove("sensorLog").apply()
+    /** Clears the log; pass "Camera" or "Microphone" to clear just that one. Anything in use now is kept. */
+    fun clearSensors(sensor: String? = null) {
+        sensorLog.update { list -> list.filter { it.end == null || (sensor != null && it.sensor != sensor) } }
+        saveSensors()
+    }
+
+    /** Deletes entries older than 7 days. Runs when the app starts and when the log is opened. */
+    fun pruneSensors() {
+        val cutoff = System.currentTimeMillis() - SENSOR_KEEP_MS
+        val before = sensorLog.value
+        val after = before.filter { it.end == null || it.start >= cutoff }
+        if (after.size != before.size) {
+            sensorLog.value = after
+            saveSensors()
+        }
+    }
+
+    fun setSensorHideShort(on: Boolean) {
+        sensorHideShort.value = on
+        prefs.edit().putBoolean("sensorHideShort", on).apply()
     }
 
     private fun saveSensors() {
